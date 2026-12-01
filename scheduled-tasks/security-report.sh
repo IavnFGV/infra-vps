@@ -43,11 +43,11 @@ if [[ -f "${IGNORE_FILE}" ]]; then
 fi
 
 if ! command -v trivy >/dev/null 2>&1; then
-  summarize_args+=(--scan-error "trivy=not installed (run scripts/008-setup-auto-updates.sh)")
+  summarize_args+=(--scan-error "trivy=не установлен (запустите scripts/008-setup-auto-updates.sh)")
 else
   log "Updating Trivy vulnerability DB"
   if ! trivy image --cache-dir "${TRIVY_CACHE_DIR}" --quiet --download-db-only; then
-    summarize_args+=(--scan-error "trivy-db=failed to download vulnerability DB")
+    summarize_args+=(--scan-error "trivy-db=не удалось скачать базу уязвимостей")
   fi
 
   if [[ "${SCAN_HOST}" == "true" ]]; then
@@ -58,7 +58,7 @@ else
       --output "${out}" /; then
       summarize_args+=(--scan "host=${out}")
     else
-      summarize_args+=(--scan-error "host=trivy rootfs failed")
+      summarize_args+=(--scan-error "host=сканирование сервера (trivy rootfs) упало")
     fi
   fi
 
@@ -104,10 +104,10 @@ else
     if [[ "${tag_id}" == "${image_id}" || ( -n "${manifest}" && "${tag_manifest}" == "${manifest}" ) ]]; then
       target+=("${ref}")
     else
-      summarize_args+=(--scan-error "${label}=container runs an outdated image (${ref} now points to a newer build); recreate the stack")
+      summarize_args+=(--scan-error "${label}=контейнер работает на старом образе (${ref} уже собран заново) — перезапустите стек")
       tar="${scan_dir}/image-${i}.tar"
       if ! docker save -o "${tar}" "${image_id}" 2>/dev/null; then
-        summarize_args+=(--scan-error "${label}=running image ${image_id:7:12} is not in the local store; cannot scan")
+        summarize_args+=(--scan-error "${label}=образа ${image_id:7:12} нет в локальном хранилище — не проверить")
         continue
       fi
       target+=(--input "${tar}")
@@ -127,7 +127,7 @@ else
     if trivy image "${trivy_common[@]}" "${target[@]}"; then
       summarize_args+=(--scan "${label}=${out}")
     else
-      summarize_args+=(--scan-error "${label}=trivy image failed for ${ref}")
+      summarize_args+=(--scan-error "${label}=сканирование ${ref} упало")
     fi
     rm -f "${scan_dir}/image-${i}.tar"
   done

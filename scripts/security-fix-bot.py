@@ -291,7 +291,7 @@ def rescan(label: str) -> None:
         # STATUS_TITLE: always send a summary, even when nothing changed
         subprocess.run(["bash", REPORT_BIN], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        env={**os.environ, "STATUS_FOCUS": label,
-                            "STATUS_TITLE": "📋 Всего на сервере"},
+                            "STATUS_TITLE": "📋 После исправления"},
                        stderr=subprocess.DEVNULL, timeout=CMD_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as exc:
         log(f"rescan failed: {exc}")
@@ -321,8 +321,13 @@ class Telegram:
             return {"ok": False}
 
 
-def tail(text: str, limit: int = 3000) -> str:
-    return text if len(text) <= limit else "...\n" + text[-limit:]
+def tail(text: str, ok: bool) -> str:
+    """Last lines of the command output: 3 on success, 15 on failure (full: fixes.log)."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    keep = lines[-(3 if ok else 15):]
+    short = "\n".join(keep)[-1500:]
+    more = "…\n" if len(keep) < len(lines) else ""
+    return f"{more}{short}\nПолный лог: {LOG_FILE}"
 
 
 def handle_callback(tg: Telegram, config: dict, callback: dict) -> None:
@@ -392,7 +397,7 @@ def handle_callback(tg: Telegram, config: dict, callback: dict) -> None:
         show("✅ Готово" if ok else "❌ Не удалось")
         # A separate message, because edits do not notify.
         tg.call("sendMessage", chat_id=chat, disable_web_page_preview=True,
-                text=f"{'✅ Готово' if ok else '❌ Не удалось'}: {proposal['label']}\n{tail(output)}")
+                text=f"{'✅ Готово' if ok else '❌ Не удалось'}: {proposal['label']}\n{tail(output, ok)}")
         if ok:
             rescan(proposal["label"])
     else:

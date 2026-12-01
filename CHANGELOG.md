@@ -2,6 +2,17 @@
 
 Newest first. What changed and why; details are in `docs/` and git history.
 
+## 2026-12-01
+- Telegram security messages rewritten in plain Russian: verdict line first
+  ("what do I need to do"), changes in one line each, one line per component
+  saying what closes its findings, no CVE lists (they stay in `latest.txt`).
+  Reason: the English message with per-CVE lines, fix routes and counts was
+  unreadable ("простыня"); a day with only an OS update (rsyslog) looked as
+  cryptic as a real problem. Full report file unchanged.
+- fix-bot: the result message carries the last 3 lines of output (15 on
+  failure) instead of up to 3000 chars; rescan title `📋 После исправления`.
+- Scan errors from `security-report.sh` are in Russian.
+
 ## 2026-11-23
 - Dockge now runs our image `infra-vps-dockge:local` (`dockge/image/Dockerfile`:
   `louislam/dockge:1` + `apt-get upgrade`, which also updates docker CLI and

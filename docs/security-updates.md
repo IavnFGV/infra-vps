@@ -73,12 +73,25 @@ Options of `008-setup-auto-updates.sh` (environment variables): `AUTO_REBOOT`,
   dependency bump), `📥 new upstream image` (anything in a pulled third-party
   image such as Dockge), `🖥 host unattended-upgrades`.
   "Ours" = the image carries compose's `com.docker.compose.project` label.
-- CRITICAL count, with `🌐` on the network-exploitable ones (CVSS v3 `AV:N`);
-  in Telegram CRITICAL are listed one per CVE (network first), the rest
-  grouped one line per package
+- CRITICAL count, with `🌐` on the network-exploitable ones (CVSS v3 `AV:N`)
 
-Telegram gets a message only when there is news; on Mondays it also sends a
-heartbeat with totals, so silence on Monday means the task is broken.
+The full report (English, every CVE with versions) is the file on the server.
+Telegram gets a short message in plain Russian, built by `build_message()`:
+
+1. title + date, then one verdict line: `⚠️ Есть ошибки`, `👉 Часть можно
+   исправить кнопкой`, `👀 Появились новые уязвимости`, `ℹ️ … критические ещё
+   открыты` or `👌`;
+2. what changed: new / closed counts per component, OS packages installed by
+   unattended-upgrades, pending reboot, scan errors;
+3. `Сейчас открыто`: one line per component with what closes its findings
+   (`закроет пересборка образа`, `нужно обновить библиотеки в коде`, `ждём новую
+   версию образа от автора`, `закроют автообновления сервера`) and the package
+   names of CRITICAL ones;
+4. `🔧` lines for available fixes (buttons below the message).
+
+No CVE ids or versions in Telegram — they are in `latest.txt`.
+A message is sent only when there is news; on Mondays it also sends
+`🗓 Сводка за неделю`, so silence on Monday means the task is broken.
 
 Files:
 
@@ -91,11 +104,13 @@ Files:
 ## Auto-fix buttons in Telegram
 
 When a finding can be fixed without a code change, the message carries a
-button `🔧 Fix <component> (N)` and a line saying what will run, how many
-findings it closes and which containers restart. Pressing it asks for
+button `🔧 Исправить <component> (закроет N)` and a line saying what will run
+and how many findings it closes (restarted containers: in the confirmation and
+in the full report). Pressing it asks for
 confirmation; `✅ Запустить` runs the fix, the bot reports the result
-(with the GitHub run link) and rescans, so the next message shows
-`✅ Resolved`.
+(last 3 lines of output, e.g. the GitHub run link; 15 on failure; the full
+output is in `fixes.log`) and rescans: `📋 После исправления` with the fixed
+component first.
 
 Pieces:
 

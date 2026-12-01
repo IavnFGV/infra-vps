@@ -158,10 +158,14 @@ class SecurityReportTests(unittest.TestCase):
 
     def test_first_run_notifies_new_fixable_findings_only(self):
         result, sent = self.run_report()
-        self.assertIn("New fixable vulnerabilities: 4", sent)  # host + 3 images
+        self.assertIn("🔴 Новые уязвимости: 4 (🚨 4 критич.)", sent)  # host + 3 images
+        self.assertTrue(sent.startswith("🛡 Безопасность сервера · "))
         self.assertNotIn("outdated image", sent)  # containerd store: manifest matches
-        self.assertIn("CVE-2026-0001", sent)
-        self.assertNotIn("CVE-2026-0002", sent)  # no fix available -> ignored
+        self.assertNotIn("CVE-", sent)  # CVE lists stay in the report file
+        self.assertIn("🚨 в пакетах: libssl3", sent)
+        report = (self.root / "reports" / "latest.txt").read_text()
+        self.assertIn("CVE-2026-0001", report)
+        self.assertNotIn("CVE-2026-0002", report)  # no fix available -> ignored
         self.assertIn("tts-service/tts", sent)
         self.assertIn("infra-vps/nginx", sent)
         self.assertNotIn("old-pkg", sent)  # outside the 24h window
@@ -180,26 +184,27 @@ class SecurityReportTests(unittest.TestCase):
         self.run_report()
         self.env["HEARTBEAT_WEEKDAY"] = subprocess.check_output(["date", "+%u"], text=True).strip()
         _, sent = self.run_report()
-        self.assertIn("Weekly status: 4 fixable", sent)
+        self.assertTrue(sent.startswith("🗓 Сводка за неделю · "))
+        self.assertIn("Сейчас открыто: 4, из них 🚨 критических 4", sent)
 
     def test_forced_status_after_fix_is_sent_without_news(self):
         self.run_report()
-        self.env["STATUS_TITLE"] = "📋 Всего на сервере"
+        self.env["STATUS_TITLE"] = "📋 После исправления"
         self.env["STATUS_FOCUS"] = "tts-service/tts"
         _, sent = self.run_report()
-        self.assertIn("⚠️ tts-service/tts: осталось 1 (1 unique CVE, 1 packages); ♻️ rebuild image 1", sent)
-        self.assertIn("📋 Всего на сервере: 4 fixable HIGH/CRITICAL open", sent)
-        self.assertLess(sent.index("tts-service/tts: осталось"), sent.index("Всего на сервере"))
+        self.assertIn("⚠️ tts-service/tts: осталось 1 — закроет пересборка образа", sent)
+        self.assertTrue(sent.startswith("📋 После исправления · "))
+        self.assertLess(sent.index("tts-service/tts: осталось"), sent.index("Сейчас открыто: 4"))
         (self.root / "vuln.json").write_text(json.dumps({"Results": []}))
         _, sent = self.run_report()
-        self.assertIn("✅ tts-service/tts: уязвимостей HIGH/CRITICAL не осталось", sent)
+        self.assertIn("✅ tts-service/tts: исправлено, уязвимостей не осталось", sent)
 
     def test_resolved_findings_are_reported(self):
         self.run_report()
         (self.root / "vuln.json").write_text(json.dumps({"Results": []}))
         _, sent = self.run_report()
-        self.assertIn("Resolved since last scan: 4", sent)
-        self.assertIn("tts-service/tts: libssl3 was 3.0.1, fixed in 3.0.2", sent)
+        self.assertIn("✅ Закрыто: 4 — bot/app 1, host 1, infra-vps/nginx 1, tts-service/tts 1", sent)
+        self.assertIn("👌 Всё чисто", sent)
         report = (self.root / "reports" / "latest.txt").read_text()
         self.assertIn("libssl3 was 3.0.1, fixed in 3.0.2", report)
 
@@ -225,39 +230,42 @@ class SecurityReportTests(unittest.TestCase):
         self.env["SCAN_HOST"] = "false"
         _, sent = self.run_report()
         # 3 images x 8 findings; 5 CVEs and 4 packages per image
-        self.assertIn("New fixable vulnerabilities: 24 (5 unique CVE, 12 packages)", sent)
+        self.assertIn("🔴 Новые уязвимости: 24 (🚨 6 критич.) — bot/app 8, infra-vps/nginx 8, tts-service/tts 8", sent)
         # tts is built locally: OS -> rebuild, lang -> deps; nginx and bot are pulled
-        self.assertIn("♻️ rebuild image 7, 🛠 deps/Dockerfile change 1, 📥 new upstream image 16", sent)
-        self.assertIn("🚨 CRITICAL: 6 (🌐 network-exploitable: 3)", sent)
-        self.assertIn("CVE-2026-0001        bot/app: libssl3 1 -> 2 🌐", sent)
-        self.assertNotIn("requests 1 -> 2 🌐", sent)
-        self.assertIn("HIGH     tts-service/tts: libkrb5-3 1 -> 2 (3 CVE)", sent)
-        # network-exploitable CRITICAL are listed before the local ones
-        self.assertLess(sent.index("libssl3"), sent.index("requests"))
+        self.assertIn("• tts-service/tts: 8 (🚨 2 критич.): 7 — закроет пересборка образа; "
+                      "1 — нужно обновить библиотеки в коде", sent)
+        self.assertIn("• bot/app: 8 (🚨 2 критич.) — ждём новую версию образа от автора", sent)
+        self.assertIn("🚨 в пакетах: libssl3, requests", sent)
         report = (self.root / "reports" / "latest.txt").read_text()
+        self.assertIn("♻️ rebuild image 7, 🛠 deps/Dockerfile change 1, 📥 new upstream image 16", report)
+        self.assertIn("🚨 CRITICAL: 6 (🌐 network-exploitable: 3)", report)
+        self.assertIn("CVE-2026-0001        bot/app: libssl3 1 -> 2 🌐", report)
+        self.assertNotIn("requests 1 -> 2 🌐", report)
         self.assertIn("tts-service/tts: CRITICAL 2, HIGH 6; 5 unique CVE, 4 packages", report)
 
         self.env["HEARTBEAT_WEEKDAY"] = subprocess.check_output(["date", "+%u"], text=True).strip()
         _, sent = self.run_report()
-        self.assertIn("Weekly status: 24 fixable HIGH/CRITICAL open (5 unique CVE, 12 packages)", sent)
-        self.assertIn("- tts-service/tts: 8, CRITICAL 2 (🌐 1); ♻️ rebuild image 7, 🛠 deps/Dockerfile change 1", sent)
+        self.assertIn("Сейчас открыто: 24, из них 🚨 критических 6", sent)
+        self.assertNotIn("Новые уязвимости", sent)
 
 
     def test_fix_proposals_and_buttons(self):
         self.env["SCAN_HOST"] = "false"
         _, sent = self.run_report()
         # bot/app opted in with compose-pull: its (upstream) finding gets a button
-        self.assertIn("🔧 Auto-fix available:", sent)
-        self.assertIn("- bot/app: docker compose pull + up in /opt/dockge/stacks/bot", sent)
-        self.assertIn("restarts: bot-app-1", sent)
+        self.assertIn("👉 Часть можно исправить кнопкой ниже", sent)
+        self.assertIn("🔧 bot/app: кнопка ниже — скачать новый образ, закроет 1 из 1", sent)
         # tts opted in with github-workflow, but no token: shown, no button
-        self.assertIn("tts-service/tts: rebuild + redeploy: GitHub owner/tts-service deploy.yml", sent)
-        self.assertIn("[needs GITHUB_FIX_TOKEN]", sent)
+        self.assertIn("🔧 tts-service/tts: можно исправить (пересборка и деплой через GitHub), "
+                      "но кнопки нет — нужен GITHUB_FIX_TOKEN", sent)
         # nginx has no infra-vps.fix label: no proposal
-        self.assertNotIn("- infra-vps/nginx:", sent)
+        self.assertNotIn("🔧 infra-vps/nginx", sent)
+        report = (self.root / "reports" / "latest.txt").read_text()
+        self.assertIn("- bot/app: docker compose pull + up in /opt/dockge/stacks/bot", report)
+        self.assertIn("restarts: bot-app-1", report)
         markup = json.loads((self.root / "notify-out.markup").read_text())
         buttons = [row[0] for row in markup["inline_keyboard"]]
-        self.assertEqual([b["text"] for b in buttons], ["🔧 Fix bot/app (1)"])
+        self.assertEqual([b["text"] for b in buttons], ["🔧 Исправить bot/app (закроет 1)"])
         fixes = json.loads((self.root / "reports" / "fixes.json").read_text())
         fix_id = buttons[0]["callback_data"].removeprefix("fix:")
         self.assertEqual(fixes["proposals"][fix_id]["action"],
@@ -269,32 +277,35 @@ class SecurityReportTests(unittest.TestCase):
         (self.root / "reports" / "state.json").unlink()
         _, with_token = self.run_report()
         markup = json.loads((self.root / "notify-out.markup").read_text())
-        self.assertIn("🔧 Fix tts-service/tts (1)", [row[0]["text"] for row in markup["inline_keyboard"]])
-        self.assertNotIn("[needs GITHUB_FIX_TOKEN]", with_token)
+        self.assertIn("🔧 Исправить tts-service/tts (закроет 1)",
+                      [row[0]["text"] for row in markup["inline_keyboard"]])
+        self.assertNotIn("GITHUB_FIX_TOKEN", with_token)
 
     def test_docker_build_image_with_our_label_counts_as_ours(self):
         self.env["SCAN_HOST"] = "false"
         self.env["BOT_LOCAL_BUILD"] = "1"
         _, sent = self.run_report()
-        self.assertIn("Fix route: ♻️ rebuild image 2, 📥 new upstream image 1", sent)
+        self.assertIn("• bot/app: 1 (🚨 1 критич.) — закроет пересборка образа", sent)
+        self.assertIn("• infra-vps/nginx: 1 (🚨 1 критич.) — ждём новую версию образа от автора", sent)
 
     def test_host_fix_is_apt_upgrade_of_its_packages(self):
         _, sent = self.run_report()
-        self.assertIn("- host: apt-get install --only-upgrade (1 packages) -> fixes 1 of 1", sent)
+        self.assertIn("🔧 host: кнопка ниже — обновить пакеты сервера, закроет 1 из 1", sent)
         self.env["HOST_AUTOFIX"] = "none"
         (self.root / "reports" / "state.json").unlink()
         _, sent = self.run_report()
-        self.assertNotIn("- host: apt-get", sent)
+        self.assertNotIn("🔧 host", sent)
 
 
 class SecurityReportEdgeCaseTests(SecurityReportTests):
     def test_outdated_running_image_is_flagged_and_scanned_from_store(self):
         self.env["TTS_TAG_ID"] = "sha256:cccccccccccccccc"  # tag moved to a newer build
         _, sent = self.run_report()
-        self.assertIn("tts-service/tts: container runs an outdated image", sent)
+        self.assertIn("⚠️ Проверка tts-service/tts: контейнер работает на старом образе", sent)
+        self.assertIn("⚠️ Есть ошибки", sent)
         self.assertIn("sha256:aaaaaaaaaaaaaaaa", (self.root / "docker-saves").read_text())
         self.assertIn("--input", (self.root / "trivy-calls").read_text())
-        self.assertIn("tts-service/tts: libssl3", sent)
+        self.assertIn("• tts-service/tts: 1", sent)
 
     def test_packages_of_non_running_kernels_are_ignored(self):
         fixture = {"Results": [{"Vulnerabilities": [
@@ -303,8 +314,8 @@ class SecurityReportEdgeCaseTests(SecurityReportTests):
         ]}]}
         (self.root / "vuln.json").write_text(json.dumps(fixture))
         _, sent = self.run_report()
-        self.assertNotIn("host: linux-modules", sent)
-        self.assertIn("infra-vps/nginx: linux-modules", sent)  # images are not filtered
+        self.assertNotIn("• host", sent)
+        self.assertIn("• infra-vps/nginx: 1", sent)  # images are not filtered
 
 
 class NotifyTelegramTests(unittest.TestCase):

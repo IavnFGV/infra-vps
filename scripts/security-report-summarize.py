@@ -192,17 +192,6 @@ def fmt_critical(items) -> str:
     return f"🚨 CRITICAL: {len(crit)} (🌐 network-exploitable: {net})"
 
 
-def grouped_by_package(items) -> list[str]:
-    """One line per (image, package, version) instead of one per CVE."""
-    groups: dict[tuple, list] = {}
-    for item in sorted(items, key=sort_key):
-        key = (item["severity"], item["label"], item["pkg"], item["installed"], item["fixed"])
-        groups.setdefault(key, []).append(item["id"])
-    return [f"{sev:<8} {label}: {pkg} {installed} -> {fixed}"
-            + (f" ({len(ids)} CVE)" if len(ids) > 1 else f" {ids[0]}")
-            for (sev, label, pkg, installed, fixed), ids in groups.items()]
-
-
 def fmt_resolved(key: str, item) -> str:
     if not item:
         return f"{key.split('|')[2]:<20} {key.split('|')[0]}: {key.split('|')[1]}"
@@ -284,7 +273,7 @@ def plan_fixes(findings, components, host_fix: str, github_ready: bool):
                           "workflow": fix.get("workflow") or "deploy.yml",
                           "ref": fix.get("ref") or "main"}
                 if not github_ready:
-                    blocked = "needs GITHUB_FIX_TOKEN"
+                    blocked = "нужен GITHUB_FIX_TOKEN"
             elif kind in ("compose-rebuild", "compose-pull"):
                 if not comp["working_dir"]:
                     continue
@@ -314,6 +303,125 @@ def fmt_proposal(p) -> str:
     return text + (f" [{p['blocked']}]" if p["blocked"] else "")
 
 
+# ---- Telegram message (plain Russian; the full English report stays on disk)
+MONTHS_RU = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля",
+             "августа", "сентября", "октября", "ноября", "декабря")
+# What closes findings of each route, in words for the person reading Telegram.
+ROUTE_HINTS_RU = {
+    "rebuild": "закроет пересборка образа",
+    "deps": "нужно обновить библиотеки в коде",
+    "upstream": "ждём новую версию образа от автора",
+    "host": "закроют автообновления сервера",
+}
+ACTION_RU = {
+    "github-workflow": "пересборка и деплой через GitHub",
+    "compose-rebuild": "пересборка на сервере",
+    "compose-pull": "скачать новый образ",
+    "apt-upgrade": "обновить пакеты сервера",
+}
+REPORT_PATH_RU = "Подробно (все CVE): /var/log/infra-vps-security/latest.txt"
+
+
+def per_label(items) -> str:
+    """'dockge/dockge 4, infra-vps/nginx 6' — most affected first."""
+    counts = count_by(items, "label")
+    return ", ".join(f"{label} {n}" for label, n in
+                     sorted(counts.items(), key=lambda p: (-p[1], p[0])))
+
+
+def explain_routes(items) -> str:
+    counts = count_by(items, "route")
+    routes = [r for r in ROUTES if r in counts]
+    if len(routes) == 1:
+        return ROUTE_HINTS_RU.get(routes[0], routes[0])
+    return "; ".join(f"{counts[r]} — {ROUTE_HINTS_RU.get(r, r)}" for r in routes)
+
+
+def component_line(label: str, items) -> str:
+    crit = sorted({i["pkg"] for i in items if i["severity"] == "CRITICAL"})
+    n_crit = sum(1 for i in items if i["severity"] == "CRITICAL")
+    line = f"• {label}: {len(items)}" + (f" (🚨 {n_crit} критич.)" if n_crit else "")
+    routes = explain_routes(items)
+    line += (f": {routes}" if ";" in routes else f" — {routes}")
+    if crit:
+        line += f"\n   🚨 в пакетах: {', '.join(crit[:6])}" + (" …" if len(crit) > 6 else "")
+    return line
+
+
+def proposal_line(p) -> str:
+    what = ACTION_RU.get(p["action"]["type"], p["action"]["type"])
+    if p["blocked"]:
+        return f"🔧 {p['label']}: можно исправить ({what}), но кнопки нет — {p['blocked']}"
+    return f"🔧 {p['label']}: кнопка ниже — {what}, закроет {p['fixes']} из {p['total']}"
+
+
+def build_message(*, now, findings, new_keys, fixed_keys, previous, upgraded, uu_errors,
+                  reboot_required, reboot_pkgs, scan_errors, proposals, heartbeat,
+                  status_title, status_focus) -> str:
+    """Short Telegram text, or '' when there is nothing worth telling."""
+    changes = []
+    if status_focus:
+        left = [i for i in findings.values() if i["label"] == status_focus]
+        if left:
+            routes = explain_routes(left)
+            changes.append(f"⚠️ {status_focus}: осталось {len(left)}"
+                           + (f": {routes}" if ";" in routes else f" — {routes}"))
+        else:
+            changes.append(f"✅ {status_focus}: исправлено, уязвимостей не осталось")
+    if new_keys:
+        new = [findings[k] for k in new_keys]
+        n_crit = sum(1 for i in new if i["severity"] == "CRITICAL")
+        changes.append(f"🔴 Новые уязвимости: {len(new)}"
+                       + (f" (🚨 {n_crit} критич.)" if n_crit else "") + f" — {per_label(new)}")
+    if fixed_keys:
+        gone = [previous[k] or {"label": k.split("|")[0]} for k in fixed_keys]
+        changes.append(f"✅ Закрыто: {len(gone)} — {per_label(gone)}")
+    if upgraded:
+        changes.append("📦 Сервер сам установил обновления: " + ", ".join(upgraded[:15])
+                       + (" …" if len(upgraded) > 15 else "") + " (делать ничего не нужно)")
+    if reboot_required:
+        changes.append("🔁 Нужна перезагрузка — сервер сделает её сам ночью"
+                       + (f" ({', '.join(reboot_pkgs)})" if reboot_pkgs else ""))
+    errors = [f"⚠️ Автообновления сервера: {e}" for e in uu_errors[:3]]
+    errors += [f"⚠️ Проверка {label}: {m}" for label, m in scan_errors[:5]]
+    if not (changes or errors or heartbeat):
+        return ""
+
+    ready = [p for p in proposals if not p["blocked"]]
+    if errors:
+        verdict = "⚠️ Есть ошибки — посмотрите ниже"
+    elif ready:
+        verdict = "👉 Часть можно исправить кнопкой ниже"
+    elif new_keys:
+        verdict = "👀 Появились новые уязвимости, кнопкой не исправить — см. ниже"
+    elif not findings:
+        verdict = "👌 Всё чисто"
+    elif any(i["severity"] == "CRITICAL" for i in findings.values()):
+        verdict = "ℹ️ Нового срочного нет, но критические ещё открыты — см. ниже"
+    else:
+        verdict = "👌 Срочно делать ничего не нужно"
+
+    title = status_title if status_title else "🛡 Безопасность сервера"
+    out = [f"{title} · {now.day} {MONTHS_RU[now.month - 1]}", verdict]
+    if changes or errors:
+        out += ["", *changes, *errors]
+    out.append("")
+    if findings:
+        items = list(findings.values())
+        n_crit = sum(1 for i in items if i["severity"] == "CRITICAL")
+        out.append(f"Сейчас открыто: {len(items)}" + (f", из них 🚨 критических {n_crit}" if n_crit else ""))
+        for label in sorted({i["label"] for i in items}):
+            out.append(component_line(label, [i for i in items if i["label"] == label]))
+    else:
+        out.append("Открытых уязвимостей (HIGH/CRITICAL с исправлением) нет")
+    if proposals:
+        out.append("")
+        out.extend(proposal_line(p) for p in proposals)
+    if findings:
+        out += ["", REPORT_PATH_RU]
+    return "\n".join(out) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--scan", action="append", type=split_pair, default=[])
@@ -327,7 +435,7 @@ def main() -> int:
     parser.add_argument("--reboot-required-file", type=Path,
                         default=Path("/var/run/reboot-required"))
     parser.add_argument("--heartbeat", action="store_true")
-    parser.add_argument("--status-title", default="🗓 Weekly status",
+    parser.add_argument("--status-title", default="🗓 Сводка за неделю",
                         help="title of the --heartbeat summary")
     parser.add_argument("--status-focus", help="component just fixed: its result goes first")
     parser.add_argument("--built-locally", action="append", default=[],
@@ -413,70 +521,22 @@ def main() -> int:
     args.report.write_text("\n".join(lines) + "\n")
 
     # ---- short message -----------------------------------------------------
-    msg = []
-    if new_keys:
-        new = [findings[k] for k in new_keys]
-        msg.append(f"🔴 New fixable vulnerabilities: {len(new)} ({fmt_stats(new)})")
-        msg.append(f"Fix route: {fmt_routes(new)}")
-        msg.append(fmt_critical(new))
-        # CRITICAL one per CVE (network-exploitable first), the rest per package.
-        listed = [fmt(i) for i in new if i["severity"] == "CRITICAL"]
-        listed += grouped_by_package(i for i in new if i["severity"] != "CRITICAL")
-        msg.extend(listed[:MAX_LISTED])
-        if len(listed) > MAX_LISTED:
-            msg.append(f"... and {len(listed) - MAX_LISTED} more lines (see report on server)")
-    if fixed_keys:
-        msg.append(f"✅ Resolved since last scan: {len(fixed_keys)}")
-        msg.extend(fmt_resolved(k, previous[k]) for k in fixed_keys[:MAX_LISTED])
-        if len(fixed_keys) > MAX_LISTED:
-            msg.append(f"... and {len(fixed_keys) - MAX_LISTED} more")
-    if upgraded:
-        msg.append(f"📦 OS packages updated: {' '.join(upgraded[:30])}"
-                   + (" ..." if len(upgraded) > 30 else ""))
-    if uu_errors:
-        msg.append("⚠️ unattended-upgrades errors:")
-        msg.extend(uu_errors[:5])
-    if reboot_required:
-        msg.append("🔁 Reboot pending (auto-reboot window)"
-                   + (f": {' '.join(reboot_pkgs)}" if reboot_pkgs else ""))
-    if scan_errors:
-        msg.append("⚠️ Scan errors:")
-        msg.extend(f"{label}: {m}" for label, m in scan_errors[:5])
-    if args.status_focus:
-        left = [i for i in findings.values() if i["label"] == args.status_focus]
-        if left:
-            msg.append(f"⚠️ {args.status_focus}: осталось {len(left)} ({fmt_stats(left)}); "
-                       f"{fmt_routes(left)}")
-        else:
-            msg.append(f"✅ {args.status_focus}: уязвимостей HIGH/CRITICAL не осталось")
-    if args.heartbeat:
-        total = len(findings)
-        items = list(findings.values())
-        msg.append(f"{args.status_title}: {total} fixable HIGH/CRITICAL open"
-                   + (f" ({fmt_stats(items)})" if total else " — all clean"))
-        if total:
-            msg.append(f"Fix route: {fmt_routes(items)}")
-            msg.append(fmt_critical(items))
-        for label in sorted(by_label):
-            label_items = [i for i in items if i["label"] == label]
-            crit = [i for i in label_items if i["severity"] == "CRITICAL"]
-            crit_text = ""
-            if crit:
-                net = sum(1 for i in crit if i.get("network"))
-                crit_text = f", CRITICAL {len(crit)} (🌐 {net})"
-            msg.append(f"- {label}: {len(label_items)}{crit_text}; {fmt_routes(label_items)}")
-
-    if msg and proposals:
-        msg.append("🔧 Auto-fix available:")
-        msg.extend(fmt_proposal(p) for p in proposals)
-    args.message.write_text(("Security report\n" + "\n".join(msg) + "\n") if msg else "")
+    text = build_message(
+        now=now, findings=findings, new_keys=new_keys, fixed_keys=fixed_keys,
+        previous=previous, upgraded=upgraded, uu_errors=uu_errors,
+        reboot_required=reboot_required, reboot_pkgs=reboot_pkgs, scan_errors=scan_errors,
+        proposals=proposals, heartbeat=args.heartbeat,
+        status_title=args.status_title if (args.heartbeat or args.status_focus) else "",
+        status_focus=args.status_focus)
+    args.message.write_text(text)
+    msg = bool(text)
 
     # Buttons go out with the message; the previous proposals stay valid while
     # nothing new is sent, so older buttons keep working.
     ready = [p for p in proposals if not p["blocked"]]
     if args.reply_markup:
         markup = {"inline_keyboard": [[{
-            "text": f"🔧 Fix {p['label']} ({p['fixes']})"[:60],
+            "text": f"🔧 Исправить {p['label']} (закроет {p['fixes']})"[:60],
             "callback_data": f"fix:{p['id']}",
         }] for p in ready]} if msg and ready else None
         args.reply_markup.write_text(json.dumps(markup) if markup else "")
