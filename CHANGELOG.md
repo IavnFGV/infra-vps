@@ -3,6 +3,20 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 ## 2026-12-10
+- Egress: one profile per isolated container, one naming rule. `codex`
+  (shared by EnglishBot heroine-artist and report-hub codex-triager on network
+  `egress`) is replaced by `englishbot-artist` and `report-hub-codex`
+  (networks `egress-englishbot-artist`, `egress-report-hub-codex`, same OpenAI
+  domains); the `codex -> egress` exception is gone from `egress-profiles.py`.
+  Reason: the config should read as "container -> where it may go", and two
+  Codex containers that read untrusted text should not see each other (after
+  the move triager cannot even resolve heroine-artist). Moved without losing
+  OpenAI: new profiles, then both services, then removal. First names
+  `englishbot`/`report-hub` were renamed before use, since report-hub has
+  four containers and only codex-triager is isolated; that deploy also showed
+  profile removal live (unused proxies and networks pruned). The old empty
+  `egress` network has no profile label, so the deploy never touches it; it
+  was removed by hand.
 - Egress profiles (issue #6): `config/egress.yml` (profile -> domains)
   replaces `config/egress-allowlist.txt`; every profile gets its own internal
   network and its own tinyproxy (same image), generated on deploy by

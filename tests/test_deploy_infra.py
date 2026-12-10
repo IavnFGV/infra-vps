@@ -18,7 +18,7 @@ class DeployInfraTests(unittest.TestCase):
             (root / "bin").mkdir()
             # Fixed profiles, so the test does not follow the real config/egress.yml.
             (root / "config" / "egress.yml").write_text(
-                "codex:\n  - chatgpt.com\nops-agent:\n  - openrouter.ai\n")
+                "englishbot:\n  - chatgpt.com\nops-agent:\n  - openrouter.ai\n")
             stack_dir = root / "hello-test"
             stack_dir.mkdir()
             for name in (
@@ -45,8 +45,8 @@ class DeployInfraTests(unittest.TestCase):
                 '  net=""; prev=""\n'
                 '  for arg in "$@"; do [[ "$prev" == --network ]] && net="$arg"; prev="$arg"; done\n'
                 '  case "$net ${@: -1}" in\n'
-                '    "egress https://chatgpt.com/"|"egress-ops-agent https://openrouter.ai/") printf 200 ;;\n'
-                '    "egress https://openrouter.ai/"|"egress-ops-agent https://chatgpt.com/") printf 403; exit 56 ;;\n'
+                '    "egress-englishbot https://chatgpt.com/"|"egress-ops-agent https://openrouter.ai/") printf 200 ;;\n'
+                '    "egress-englishbot https://openrouter.ai/"|"egress-ops-agent https://chatgpt.com/") printf 403; exit 56 ;;\n'
                 '    *https://example.com/) printf "$EGRESS_DENIED_CONNECT"; exit 56 ;;\n'
                 '    *1.1.1.1/) exit 7 ;;\n'
                 '    *http://example.com/) exit 6 ;;\n'
@@ -101,13 +101,13 @@ class DeployInfraTests(unittest.TestCase):
     def test_deploys_egress_proxy_and_checks_isolation(self):
         result, calls = self.run_deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("network inspect --format {{.Internal}} egress @", calls)
+        self.assertIn("network inspect --format {{.Internal}} egress-englishbot @", calls)
         self.assertIn("network inspect --format {{.Internal}} egress-ops-agent @", calls)
-        self.assertRegex(calls, r"compose build --pull --build-arg SECURITY_REFRESH=\d{8}T\d{6} nginx egress-proxy @")
-        self.assertIn("compose up -d --wait egress-proxy egress-proxy-ops-agent @", calls)
+        self.assertRegex(calls, r"compose build --pull --build-arg SECURITY_REFRESH=\d{8}T\d{6} nginx egress-proxy-englishbot @")
+        self.assertIn("compose up -d --wait egress-proxy-englishbot egress-proxy-ops-agent @", calls)
         self.assertLess(calls.index("ps -a --filter label=infra-vps.egress-profile"),
                         calls.index("compose up -d --wait egress-proxy"))
-        self.assertLess(calls.index("compose up -d --wait egress-proxy"), calls.index("run --rm --network egress"))
+        self.assertLess(calls.index("compose up -d --wait egress-proxy"), calls.index("run --rm --network egress-englishbot"))
         self.assertIn("run --rm --network egress-ops-agent", calls)
         self.assertIn("Egress isolation OK.", result.stdout)
         self.assertIn("COMPOSE_FILE=docker-compose.yml:docker-compose.egress.yml", self.env_file)
@@ -118,7 +118,7 @@ class DeployInfraTests(unittest.TestCase):
     def test_broken_egress_isolation_fails_deploy(self):
         result, calls = self.run_deploy(egress_denied_connect="200")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("FAIL [codex on egress] https://example.com/", result.stdout)
+        self.assertIn("FAIL [englishbot on egress-englishbot] https://example.com/", result.stdout)
         self.assertNotIn("CI_DONE", result.stdout)
 
     def test_recreates_other_stacks_using_the_nginx_image(self):

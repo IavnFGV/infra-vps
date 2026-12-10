@@ -107,5 +107,5 @@ networks:
 - Do not store plaintext secrets in Git.
 - Do not register a service before its stack is already reachable on `edge`.
 - A container that runs an agent over untrusted text (Codex, ...) joins only
-  only its egress profile's internal network (`egress` for Codex) and goes
-  out through `egress-proxy`; see `docs/egress-proxy.md` for its contract.
+  only its own egress profile's internal network (`egress-<service>`) and
+  goes out through `egress-proxy`; see `docs/egress-proxy.md` for its contract.

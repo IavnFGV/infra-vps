@@ -6,7 +6,7 @@
 #     are removed (the profile's network then has no way out at all);
 #   - networks with that label are removed if nothing is attached, otherwise
 #     kept with a warning (the attached services must move first).
-# The original `egress` network (profile codex) has no label: never removed.
+# A network without the label (e.g. the pre-profile `egress`) is never touched.
 set -euo pipefail
 
 LABEL="infra-vps.egress-profile"

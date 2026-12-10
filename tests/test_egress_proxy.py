@@ -94,7 +94,7 @@ profiles_mod = load_profiles_module()
 
 class EgressProfilesTests(unittest.TestCase):
     TWO = ("# top comment\n"
-           "codex:   # legacy\n"
+           "englishbot:   # comment\n"
            "  - chatgpt.com\n"
            "  - OpenAI.com  # trailing\n"
            "\n"
@@ -103,7 +103,7 @@ class EgressProfilesTests(unittest.TestCase):
 
     def test_parses_profiles_in_order(self):
         self.assertEqual(profiles_mod.parse(self.TWO),
-                         {"codex": ["chatgpt.com", "openai.com"], "ops-agent": ["openrouter.ai"]})
+                         {"englishbot": ["chatgpt.com", "openai.com"], "ops-agent": ["openrouter.ai"]})
 
     def test_rejects_bad_files(self):
         cases = {
@@ -128,16 +128,16 @@ class EgressProfilesTests(unittest.TestCase):
                     profiles_mod.parse(text)
                 self.assertIn(message, str(error.exception))
 
-    def test_codex_keeps_legacy_names_others_get_their_own(self):
-        self.assertEqual((profiles_mod.network("codex"), profiles_mod.service("codex")),
-                         ("egress", "egress-proxy"))
+    def test_one_naming_rule_for_every_profile(self):
+        self.assertEqual((profiles_mod.network("report-hub"), profiles_mod.service("report-hub")),
+                         ("egress-report-hub", "egress-proxy-report-hub"))
         self.assertEqual((profiles_mod.network("ops-agent"), profiles_mod.service("ops-agent")),
                          ("egress-ops-agent", "egress-proxy-ops-agent"))
 
     def test_list_has_own_and_foreign_test_hosts(self):
         lines = profiles_mod.list_lines(profiles_mod.parse(self.TWO))
         self.assertEqual(lines, [
-            "codex\tegress\tegress-proxy\tchatgpt.com\topenrouter.ai",
+            "englishbot\tegress-englishbot\tegress-proxy-englishbot\tchatgpt.com\topenrouter.ai",
             "ops-agent\tegress-ops-agent\tegress-proxy-ops-agent\topenrouter.ai\tchatgpt.com",
         ])
 
@@ -154,9 +154,9 @@ class EgressProfilesTests(unittest.TestCase):
         for block in services.split("\n  # Only way out of network")[1:]:
             name = re.search(r"(?m)^  (\S+):$", block).group(1)
             blocks[name] = block
-        self.assertEqual(sorted(blocks), ["egress-proxy", "egress-proxy-ops-agent"])
+        self.assertEqual(sorted(blocks), ["egress-proxy-englishbot", "egress-proxy-ops-agent"])
         for name, network, profile, domains in (
-                ("egress-proxy", "egress", "codex", "chatgpt.com openai.com"),
+                ("egress-proxy-englishbot", "egress-englishbot", "englishbot", "chatgpt.com openai.com"),
                 ("egress-proxy-ops-agent", "egress-ops-agent", "ops-agent", "openrouter.ai")):
             block = blocks[name]
             self.assertIn("image: infra-vps-egress-proxy:local", block)
@@ -175,13 +175,15 @@ class EgressProfilesTests(unittest.TestCase):
             self.assertNotIn("edge", block)
             self.assertNotIn("ports:", block)
         top = compose.split("\nnetworks:\n", 1)[1]
-        self.assertIn("  egress:\n    external: true\n    name: egress\n", top)
+        self.assertIn("  egress-englishbot:\n    external: true\n    name: egress-englishbot\n", top)
         self.assertIn("  egress-ops-agent:\n    external: true\n    name: egress-ops-agent\n", top)
 
-    def test_repo_config_is_valid_with_codex_and_ops_agent(self):
+    def test_repo_config_has_one_profile_per_service(self):
         profiles = profiles_mod.parse((ROOT / "config" / "egress.yml").read_text())
-        self.assertTrue(profiles_mod.allowed(profiles["codex"], "ab.chatgpt.com"))
-        self.assertTrue(profiles_mod.allowed(profiles["codex"], "api.openai.com"))
+        for service in ("englishbot-artist", "report-hub-codex"):
+            self.assertTrue(profiles_mod.allowed(profiles[service], "ab.chatgpt.com"), service)
+            self.assertTrue(profiles_mod.allowed(profiles[service], "api.openai.com"), service)
+        self.assertNotIn("codex", profiles)
         self.assertIn("ops-agent", profiles)
         # never open Telegram to an agent's proxy (an injected agent could post secrets)
         for domains in profiles.values():
@@ -216,14 +218,14 @@ class InitEgressNetworkTests(unittest.TestCase):
             fake_docker(root, inspect_body)
             env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
                    "DOCKER_CALLS": str(root / "calls")}
-            result = subprocess.run(["bash", str(ROOT / "scripts" / "init-egress-network.sh")],
+            result = subprocess.run(["bash", str(ROOT / "scripts" / "init-egress-network.sh"), "egress-x"],
                                     text=True, capture_output=True, env=env)
             return result, (root / "calls").read_text()
 
     def test_creates_internal_network(self):
         result, calls = self.run_init('[[ "$1" == network && "$2" == inspect ]] && exit 1\nexit 0\n')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("network create --internal egress", calls)
+        self.assertIn("network create --internal egress-x", calls)
 
     def test_new_profile_network_gets_the_profile_label(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -251,7 +253,7 @@ class InitEgressNetworkTests(unittest.TestCase):
 
 
 class CheckEgressTests(unittest.TestCase):
-    CONFIG = "codex:\n  - chatgpt.com\n  - openai.com\nops-agent:\n  - openrouter.ai\n"
+    CONFIG = "englishbot:\n  - chatgpt.com\n  - openai.com\nops-agent:\n  - openrouter.ai\n"
     DEFAULTS = {
         "https://chatgpt.com/": "printf 200",
         "https://openrouter.ai/": "printf 200",
@@ -265,7 +267,7 @@ class CheckEgressTests(unittest.TestCase):
         a domain of the other profile -> 403 unless overridden."""
         overrides = overrides or {}
         cases = []
-        for network, own, foreign in (("egress", "chatgpt.com", "openrouter.ai"),
+        for network, own, foreign in (("egress-englishbot", "chatgpt.com", "openrouter.ai"),
                                       ("egress-ops-agent", "openrouter.ai", "chatgpt.com")):
             cases.append((f"{network} https://{foreign}/", "printf 403; exit 56"))
             for url, body in self.DEFAULTS.items():
@@ -288,7 +290,7 @@ class CheckEgressTests(unittest.TestCase):
                                     text=True, capture_output=True, env=env)
             calls = (root / "calls").read_text() if (root / "calls").exists() else ""
             for line in calls.splitlines():
-                self.assertRegex(line, r"^run --rm --network egress(-ops-agent)? --entrypoint curl "
+                self.assertRegex(line, r"^run --rm --network egress-(englishbot|ops-agent) --entrypoint curl "
                                        r"infra-vps-egress-proxy:local ")
             return result, calls
 
@@ -297,7 +299,7 @@ class CheckEgressTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout.count("OK "), 10, result.stdout)
         self.assertIn("OK   [ops-agent on egress-ops-agent] https://chatgpt.com/ via proxy: 403", result.stdout)
-        self.assertIn("OK   [codex on egress] https://openrouter.ai/ via proxy: 403", result.stdout)
+        self.assertIn("OK   [englishbot on egress-englishbot] https://openrouter.ai/ via proxy: 403", result.stdout)
         self.assertNotIn("unexpected", result.stderr)
 
     def test_other_profiles_domain_passing_is_broken(self):
@@ -306,9 +308,9 @@ class CheckEgressTests(unittest.TestCase):
         self.assertIn("FAIL [ops-agent on egress-ops-agent] https://chatgpt.com/", result.stdout)
 
     def test_denied_domain_passing_is_broken(self):
-        result, _ = self.run_check({"egress https://example.com/": "printf 200"})
+        result, _ = self.run_check({"egress-englishbot https://example.com/": "printf 200"})
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("FAIL [codex on egress] https://example.com/", result.stdout)
+        self.assertIn("FAIL [englishbot on egress-englishbot] https://example.com/", result.stdout)
 
     def test_direct_connection_is_broken(self):
         result, _ = self.run_check({"egress-ops-agent https://1.1.1.1/": "exit 0"})
@@ -316,12 +318,12 @@ class CheckEgressTests(unittest.TestCase):
         self.assertIn("FAIL [ops-agent on egress-ops-agent] direct", result.stdout)
 
     def test_dns_leak_is_broken(self):
-        result, _ = self.run_check({"egress http://example.com/": "exit 7"})
+        result, _ = self.run_check({"egress-englishbot http://example.com/": "exit 7"})
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("FAIL [codex on egress] DNS", result.stdout)
+        self.assertIn("FAIL [englishbot on egress-englishbot] DNS", result.stdout)
 
     def test_probe_that_cannot_run_is_broken(self):
-        result, _ = self.run_check({f"egress {url}": "exit 125" for url in self.DEFAULTS})
+        result, _ = self.run_check({f"egress-englishbot {url}": "exit 125" for url in self.DEFAULTS})
         self.assertEqual(result.returncode, 1, result.stdout)
 
     def test_unreachable_allowed_domain_only_warns(self):
@@ -330,13 +332,13 @@ class CheckEgressTests(unittest.TestCase):
         self.assertIn("WARN [ops-agent on egress-ops-agent] own", result.stdout)
 
     def test_single_profile_has_no_cross_check(self):
-        result, calls = self.run_check(config="codex:\n  - chatgpt.com\n")
+        result, calls = self.run_check(config="englishbot:\n  - chatgpt.com\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout.count("OK "), 4, result.stdout)
         self.assertNotIn("egress-ops-agent", calls)
 
     def test_invalid_config_is_broken(self):
-        result, _ = self.run_check(config="codex:\n")
+        result, _ = self.run_check(config="englishbot:\n")
         self.assertEqual(result.returncode, 1)
         self.assertIn("has no domains", result.stderr)
 

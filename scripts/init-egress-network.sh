@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Creates the internal Docker network for isolated containers (no route to
 # the internet; the only way out is its profile's egress-proxy).
-#   init-egress-network.sh [network] [profile]
+#   init-egress-network.sh <network> [profile]
 # A new network is labelled infra-vps.egress-profile=<profile>, so the deploy
 # can find networks of profiles removed from config/egress.yml
 # (prune-egress-profiles.sh). See docs/egress-proxy.md.
 set -euo pipefail
 
-NETWORK_NAME="${1:-egress}"
+NETWORK_NAME="${1:?usage: init-egress-network.sh <network> [profile]}"
 PROFILE="${2:-}"
 label_args=()
 if [[ -n "${PROFILE}" ]]; then

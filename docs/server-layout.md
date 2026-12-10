@@ -32,7 +32,7 @@ Suggested layout on the VPS:
 - Keep application data out of the git repo.
 - Keep WireGuard state on the host only.
 - Keep `edge` as the single shared Docker network for published services.
-- `egress` and `egress-<profile>` (internal, one per profile of
+- `egress-<profile>` (internal, one per profile = service of
   `config/egress.yml`, created by the infra deploy) are for isolated workers;
   their only way out is their profile's proxy (`docs/egress-proxy.md`).
 - Keep Google Drive sync as a local-folder push workflow, not a live mount.

@@ -14,30 +14,35 @@ Different services need different domains: Codex needs OpenAI, the server
 agent (ops-agent) needs OpenRouter. One shared list would open every domain
 to every isolated container; `api.telegram.org` in a shared list would let an
 injected Codex post its `auth.json` to an attacker's bot (the proxy sees only
-the host, not whose bot it is). So `config/egress.yml` maps a **profile** to
-its domains, and every profile gets its own internal network and its own
-proxy. A container sits only on its profile's network, so it cannot even
-reach another profile's proxy.
+the host, not whose bot it is). So `config/egress.yml` maps a **profile** —
+one per isolated container, named `<stack>-<container>` — to its domains,
+and every profile gets its own internal network and its own proxy, even when
+two containers need the same domains. A container sits only on its own
+network, so it can reach neither another profile's proxy nor other
+containers. Only the risky container of a stack (the one running an agent)
+is isolated; the rest of the stack (API, bot, worker) stays on `edge`.
 
 ```yaml
 # config/egress.yml
-codex:            # network `egress`: heroine-artist, codex-triager
+englishbot-artist:  # network `egress-englishbot-artist`: heroine-artist
   - chatgpt.com
   - openai.com
   - oaistatic.com
   - oaiusercontent.com
+report-hub-codex:   # network `egress-report-hub-codex`: codex-triager
+  - chatgpt.com
+  - ...           # the same OpenAI domains
 ops-agent:        # network `egress-ops-agent`
   - openrouter.ai
 ```
 
 | profile | network | proxy service (`infra-vps` stack) | proxy address inside the network |
 | --- | --- | --- | --- |
-| `codex` | `egress` | `egress-proxy` | `http://egress-proxy:3128` |
 | `<profile>` | `egress-<profile>` | `egress-proxy-<profile>` | `http://egress-proxy:3128` |
 
-`codex` keeps the original names, so the services that existed before
-profiles noticed nothing. Every proxy has the alias `egress-proxy` in its
-own network: a service only chooses the network, its env stays the same.
+One rule, no exceptions: profile `X` = network `egress-X`. Every proxy has
+the alias `egress-proxy` in its own network: a service only chooses the
+network, its env is the same everywhere.
 (Rejected alternatives: Squid with a login per service — passwords inside
 the containers it protects; rules by container IP — fragile; nftables by
 destination IP — CDNs change IPs.)
@@ -108,12 +113,12 @@ services:
       HTTPS_PROXY: http://egress-proxy:3128
       HTTP_PROXY: http://egress-proxy:3128
       NO_PROXY: localhost,127.0.0.1
-    networks: [egress]        # only this one: the proxy cannot be bypassed
+    networks: [egress-myservice]   # only this one: the proxy cannot be bypassed
 
 networks:
-  egress:                     # profile codex; other profiles: egress-<profile>
+  egress-myservice:              # profile `myservice` in config/egress.yml
     external: true
-    name: egress
+    name: egress-myservice
 ```
 
 Rules:
@@ -150,3 +155,10 @@ works through `HTTPS_PROXY` and contacts only `chatgpt.com:443` and
 `ab.chatgpt.com`, `api.openai.com` CONNECT 200; `example.com` and `1.1.1.1`
 via the proxy 403; direct `1.1.1.1:443` curl exit 7; DNS of `example.com`
 curl exit 6.
+
+Per-container profiles (2026-12-10): `check-egress.sh` 15/15 OK over three
+profiles (own domain 200, other profile's domain 403); from heroine-artist and
+codex-triager on their own networks `chatgpt.com` 200, `example.com` 403,
+`codex exec` answers; codex-triager no longer resolves heroine-artist
+(`EAI_AGAIN`). Removing a profile from the file pruned its unused proxy and
+network on the next deploy.

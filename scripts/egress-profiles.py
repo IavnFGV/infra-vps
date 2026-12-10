@@ -7,12 +7,11 @@
     egress-profiles.py [--config FILE] compose OUT
         writes the compose file with one egress-proxy service per profile
 
-Each profile gets its own internal network and its own proxy (same image),
-so a container on one profile's network cannot reach another's proxy.
-Profile `codex` keeps the original names: network `egress`, service
-`egress-proxy`. Others: network `egress-<profile>`, service
-`egress-proxy-<profile>`. Inside its network every proxy has the alias
-`egress-proxy`, so a service never needs to know its profile's name.
+A profile is one service. Each gets its own internal network
+`egress-<profile>` and its own proxy service `egress-proxy-<profile>` (same
+image), so a container on one profile's network cannot reach another's proxy.
+Inside its network every proxy has the alias `egress-proxy`, so a service
+only chooses its network.
 
 The file is a small YAML subset, parsed strictly (no PyYAML on the server):
 
@@ -35,7 +34,6 @@ DEFAULT_CONFIG = ROOT / "config" / "egress.yml"
 # Same check as egress-proxy/image/allowlist-to-filter.sh (run again in the proxy).
 DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 PROFILE_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}[a-z0-9]$")
-LEGACY_PROFILE = "codex"
 IMAGE = "infra-vps-egress-proxy:local"
 PROXY_ALIAS = "egress-proxy"
 PROFILE_LABEL = "infra-vps.egress-profile"
@@ -82,11 +80,11 @@ def parse(text: str) -> dict[str, list[str]]:
 
 
 def network(profile: str) -> str:
-    return "egress" if profile == LEGACY_PROFILE else f"egress-{profile}"
+    return f"egress-{profile}"
 
 
 def service(profile: str) -> str:
-    return "egress-proxy" if profile == LEGACY_PROFILE else f"egress-proxy-{profile}"
+    return f"egress-proxy-{profile}"
 
 
 def allowed(domains: list[str], host: str) -> bool:
