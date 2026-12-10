@@ -3,6 +3,13 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 ## 2026-12-10
+- fail2ban for SSH is back (`scripts/010-setup-fail2ban.sh`, run by bootstrap
+  and every infra deploy): 5 failures in 10 min -> 1 h ban, doubling for
+  repeat offenders up to a week; localhost and WireGuard never banned.
+  Reason: it was dropped on 2026-05-31 together with `harden-server.sh` (only
+  the SSH hardening moved into `001-setup-server.sh`), so this server never had
+  it, with ~4k failed-login lines a day. Checked against the server journal
+  before deploy (~320k matching lines). Details: `docs/fail2ban.md`.
 - Egress proxy for isolated containers (issue #5): internal Docker network
   `egress` (`init-egress-network.sh`, deploy refuses a non-internal one) and
   service `egress-proxy` (tinyproxy, `egress-proxy/image/`) whose only allowed

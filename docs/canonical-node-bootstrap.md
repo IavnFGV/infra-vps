@@ -40,6 +40,8 @@ cd /opt/infra-vps
 
 sudo bash /opt/infra-vps/scripts/007-install-dockge.sh
 sudo bash /opt/infra-vps/scripts/008-setup-auto-updates.sh
+sudo bash /opt/infra-vps/scripts/009-setup-security-fix-bot.sh
+sudo bash /opt/infra-vps/scripts/010-setup-fail2ban.sh
 ```
 
 If there is no old environment and no existing encrypted registry values,
@@ -59,6 +61,9 @@ sudo bash /opt/infra-vps/scripts/003-create-master-key.sh
 6. Prepares the canonical directories for Dockge and service data.
 7. Starts the infra stack and validates `nginx`.
 8. Installs Dockge in the canonical host location.
+9. Enables automatic security updates and the security report.
+10. Starts the Telegram auto-fix bot.
+11. Enables fail2ban for SSH (`docs/fail2ban.md`).
 
 ## What comes next
 

@@ -16,13 +16,15 @@ GitHub Actions.
 4. `docs/security-updates.md` — updates, security report, auto-fix buttons
 5. `docs/egress-proxy.md` — internal network `egress` + allowlist proxy
    for isolated (Codex) containers
-6. `CHANGELOG.md` — what changed and why, newest first
+6. `docs/fail2ban.md` — SSH bans (`010-setup-fail2ban.sh`)
+7. `CHANGELOG.md` — what changed and why, newest first
 
 ## Server facts that are easy to get wrong
 - The repo clone on the server is `/workspaces/infra-vps` (some docs say
   `/opt/infra-vps`). Deploy = push to `main`: `.github/workflows/deploy.yml`
   runs tests, then on the server `006-deploy-infra.sh`, `apply-services.sh`,
-  `007-install-dockge.sh` (if Dockge is installed), `009-setup-security-fix-bot.sh`.
+  `007-install-dockge.sh` (if Dockge is installed), `009-setup-security-fix-bot.sh`,
+  `010-setup-fail2ban.sh`.
 - Push over SSH: `git push git@github.com:IavnFGV/infra-vps.git main`.
 - Secrets are committed encrypted (`enc:...`, `scripts/encrypt-value.sh`);
   the master key is `/opt/infra-secrets/master.key` on the server only.
