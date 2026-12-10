@@ -50,7 +50,7 @@ class DeployInfraTests(unittest.TestCase):
                 '    path="${@: -1}"; path="${path#http://docker-ro:2375}"\n'
                 '    if [[ "$*" != *-w* ]]; then printf "{\\"Env\\":[\\"PATH=<redacted by docker-ro>\\"]}"; exit 0; fi\n'
                 '    if [[ "$method $path" == "POST /containers/create" ]]; then printf "$DOCKER_RO_CREATE"; exit 0; fi\n'
-                '    if [[ "$*" == *" -d "* || "$*" == *Upgrade* || "$path" == *..* || "$path" == *%* || "$path" == //* ]]; then printf 403; exit 0; fi\n'
+                '    if [[ "$*" == *" -d "* || "$*" == *Upgrade* || "$path" == *..* || "$path" == *%* || "$path" == *//* ]]; then printf 403; exit 0; fi\n'
                 '    case "$method $path" in\n'
                 '      "HEAD /_ping"|"GET /_ping"|"GET /v1.41/version"|"GET /containers/json?all=1"|"GET /containers/"*/json|"GET /containers/"*/logs*|"GET /events"*|"GET /images/json") printf 200 ;;\n'
                 '      *) printf 403 ;;\n'

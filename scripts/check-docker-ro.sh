@@ -82,7 +82,8 @@ expect 403 GET /containers/json -d 'x'
 expect 403 GET "/containers/json?all=1&x=1"
 expect 403 GET "/containers/x/../../build"
 expect 403 GET "/containers/%2e%2e/json"
-expect 403 GET "//containers/json"
+# (a leading // is collapsed to / by http.server itself: probe an inner one)
+expect 403 GET "/containers//json"
 
 # From any other network the proxy must not exist at all (curl 6 = no such host).
 read -r code _ < <(probe "${OUTSIDE_NETWORK}" GET /_ping --connect-timeout 5)

@@ -70,6 +70,8 @@ GitHub Actions.
   `HTTP_PROXY` for `tcp://` hosts: a client with the egress proxy env needs
   `docker-ro` in `NO_PROXY`. Probe `HEAD` with `curl -I`, not `-X HEAD`
   (curl then waits for a body).
+  Python's `http.server` (3.12+) collapses a leading `//` to `/` before the
+  handler sees the path: a probe expecting `//x` to be refused gets 200.
 
 ## Security report / auto-fix map
 - `scheduled-tasks/security-report.sh` (daily 05:15 UTC): Trivy scans the host

@@ -54,7 +54,8 @@ else gets `403 {"message": "docker-ro: ..."}` (the docker CLI shows it as
 Also refused: any method but GET/HEAD, any request body, `Upgrade` /
 `Connection: Upgrade` (attach, exec hijack), query keys not listed for the
 endpoint (the query is re-encoded), `%`, `\`, `..`, `.` and `//` in the
-path, absolute-form targets. The upstream request is built from scratch: no
+path, absolute-form targets. (A leading `//` is collapsed to `/` by Python's
+`http.server` before the filter: `//containers/json` is just `/containers/json`.) The upstream request is built from scratch: no
 client header (e.g. `X-Registry-Auth`) reaches Docker.
 
 Why our own proxy and not `tecnativa/docker-socket-proxy`: it allows whole
@@ -95,7 +96,7 @@ starts it after the egress proxies and runs `scripts/check-docker-ro.sh`
 from throwaway containers: reads on `egress-ops-agent` -> 200, inspect
 without Env values, 23 forbidden requests (create, exec, stop, kill, delete,
 build, pull, volumes, secrets, plugins, networks, archive, export,
-attach/ws, Upgrade header, body, unknown query key, `..`, `%2e%2e`, `//`)
+attach/ws, Upgrade header, body, unknown query key, `..`, `%2e%2e`, `//` inside the path)
 -> 403, and the name does not resolve on `edge`. Any failure fails the
 deploy. Tests: `tests/test_docker_ro.py` (filter, redaction, end-to-end
 against a fake Docker on a unix socket), `tests/test_deploy_infra.py`.

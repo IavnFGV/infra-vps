@@ -199,6 +199,15 @@ class EndToEndTests(unittest.TestCase):
         self.assertNotIn("X-Registry-Auth", headers)
         self.assertNotIn("Cookie", headers)
 
+    def test_leading_double_slash_is_collapsed_by_http_server(self):
+        # http.server (3.12+) turns //x into /x before decide() sees it; the
+        # upstream then gets the same normalized path, never //.
+        resp, _ = self.request("GET", "//containers/json")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(FakeDocker.requests[-1][1], "/containers/json")
+        resp, _ = self.request("POST", "//containers/create", body=b"{}")
+        self.assertEqual(resp.status, 403)
+
     def test_denied_never_reaches_docker(self):
         for method, target, body in [
             ("POST", "/containers/create", b'{"Image":"alpine"}'),
