@@ -17,14 +17,14 @@ codex:
   - oaiusercontent.com
 
 # EnglishBot heroine-artist: Codex CLI with ChatGPT login.
-englishbot:
+englishbot-artist:
   - chatgpt.com
   - openai.com
   - oaistatic.com
   - oaiusercontent.com
 
 # report-hub codex-triager: Codex CLI with ChatGPT login.
-report-hub:
+report-hub-codex:
   - chatgpt.com
   - openai.com
   - oaistatic.com
