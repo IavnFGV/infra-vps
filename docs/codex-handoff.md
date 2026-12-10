@@ -13,7 +13,7 @@ reverse-proxy discovery.
 - host-based routing by subdomain
 - the service registry in `registry/services/*.env`
 - one shared external Docker network named `edge`
-- the internal network `egress` + `egress-proxy` (domain allowlist) for
+- egress profiles: an internal network + allowlist proxy per profile for
   containers that must not reach the internet directly (`docs/egress-proxy.md`)
 - optional secret static path for service-owned files
 

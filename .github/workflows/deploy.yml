@@ -26,8 +26,10 @@ jobs:
       - name: Run tests
         run: python3 -m unittest discover -s tests -v
 
-      - name: Validate compose file
-        run: docker compose config --quiet
+      - name: Validate compose files
+        run: |
+          python3 scripts/egress-profiles.py compose docker-compose.egress.yml
+          COMPOSE_FILE=docker-compose.yml:docker-compose.egress.yml docker compose config --quiet
 
   # Dependabot PRs of any kind (security, patch, minor, major) are merged once
   # tests pass, then deployed. A broken update fails tests and stays open.

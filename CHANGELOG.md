@@ -3,6 +3,20 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 ## 2026-12-10
+- Egress profiles (issue #6): `config/egress.yml` (profile -> domains)
+  replaces `config/egress-allowlist.txt`; every profile gets its own internal
+  network and its own tinyproxy (same image), generated on deploy by
+  `scripts/egress-profiles.py` into `docker-compose.egress.yml` (wired in via
+  `COMPOSE_FILE` in `.env`). `codex` keeps network `egress` and service
+  `egress-proxy`; others get `egress-<profile>` / `egress-proxy-<profile>`,
+  alias `egress-proxy` inside their network. First new profile: `ops-agent`
+  (`openrouter.ai`). `check-egress.sh` checks every profile, including that
+  another profile's domain is 403; a removed profile loses its proxy
+  (`prune-egress-profiles.sh`; its network too, unless still in use - then a
+  warning). Reason: the server agent needs other domains, and a shared list
+  would open them (worst: `api.telegram.org`) to Codex containers that read
+  untrusted text. heroine-artist and codex-triager checked before and after
+  the deploy (CONNECT and `codex exec`), no changes in their repos.
 - fail2ban for SSH is back (`scripts/010-setup-fail2ban.sh`, run by bootstrap
   and every infra deploy): 5 failures in 10 min -> 1 h ban, doubling for
   repeat offenders up to a week; localhost and WireGuard never banned.

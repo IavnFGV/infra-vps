@@ -55,20 +55,40 @@ persist_certbot_runtime_ids() {
   set_env_value "CERTBOT_GID" "${CERTBOT_GID}"
 }
 
+# The egress proxies (one per profile of config/egress.yml) live in a compose
+# file generated here; COMPOSE_FILE in .env makes every `docker compose` in
+# this directory (deploy, cert renewals, by hand) see both files.
+EGRESS_COMPOSE_FILE="docker-compose.egress.yml"
+generate_egress_compose() {
+  python3 ./scripts/egress-profiles.py compose "${EGRESS_COMPOSE_FILE}"
+  ensure_env_file
+  set_env_value "COMPOSE_FILE" "docker-compose.yml:${EGRESS_COMPOSE_FILE}"
+}
+
 resolve_certbot_runtime_ids
 persist_certbot_runtime_ids
 
 echo "Using certbot runtime UID:GID ${CERTBOT_UID}:${CERTBOT_GID}"
 ./scripts/init-edge-network.sh "${EDGE_NETWORK:-edge}"
-./scripts/init-egress-network.sh "${EGRESS_NETWORK:-egress}"
+# Fails on a typo in config/egress.yml before anything changes.
+generate_egress_compose
+egress_profiles=()
+egress_services=()
+while IFS=$'\t' read -r profile network service _; do
+  ./scripts/init-egress-network.sh "${network}" "${profile}"
+  egress_profiles+=("${profile}")
+  egress_services+=("${service}")
+done < <(python3 ./scripts/egress-profiles.py list)
 docker compose config --quiet
 docker compose pull certbot
-docker compose build --pull --build-arg SECURITY_REFRESH="$(date -u +%Y%m%dT%H%M%S)" nginx egress-proxy
+# All egress proxies share one image: building one service builds it for all.
+docker compose build --pull --build-arg SECURITY_REFRESH="$(date -u +%Y%m%dT%H%M%S)" nginx "${egress_services[0]}"
 docker compose run --rm --no-deps --interactive=false nginx nginx -t </dev/null
 docker compose up -d nginx
 ./scripts/check-nginx.sh
 
-docker compose up -d --wait egress-proxy </dev/null
+./scripts/prune-egress-profiles.sh "${egress_profiles[@]}"
+docker compose up -d --wait "${egress_services[@]}" </dev/null
 # Broken isolation fails the deploy; an unreachable allowed domain (exit 2,
 # e.g. OpenAI is down) only warns.
 egress_status=0

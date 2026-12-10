@@ -23,7 +23,8 @@ reload:
 
 init-network:
 	./scripts/init-edge-network.sh
-	./scripts/init-egress-network.sh
+	python3 scripts/egress-profiles.py list | while IFS=$$'\t' read -r profile network _; do \
+	  ./scripts/init-egress-network.sh "$$network" "$$profile"; done
 
 check-egress:
 	./scripts/check-egress.sh

@@ -1,0 +1,22 @@
+# Egress profiles: profile -> hosts its isolated containers may reach through
+# its own egress-proxy. Each profile gets its own internal network and proxy,
+# so a container cannot reach another profile's domains.
+#   codex     -> network `egress`         (kept for existing services)
+#   <profile> -> network `egress-<profile>`
+# Inside its network the proxy is always http://egress-proxy:3128.
+# A domain also allows all its subdomains. Plain domains only: a typo or an
+# empty profile fails the deploy. Contract and how to ask for a profile or a
+# domain: docs/egress-proxy.md (PR to this file, say who needs it and why).
+
+# Codex CLI with ChatGPT login: EnglishBot heroine-artist, report-hub
+# codex-triager (codex-cli 0.174.0 uses chatgpt.com, ab.chatgpt.com).
+codex:
+  - chatgpt.com
+  - openai.com
+  - oaistatic.com
+  - oaiusercontent.com
+
+# Server agent (ops-agent): LLM through OpenRouter. Not api.telegram.org:
+# a tricked agent could send secrets to an attacker's bot.
+ops-agent:
+  - openrouter.ai

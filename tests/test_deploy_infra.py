@@ -14,7 +14,9 @@ class DeployInfraTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "scripts").mkdir()
+            (root / "config").mkdir()
             (root / "bin").mkdir()
+            shutil.copy2(ROOT / "config" / "egress.yml", root / "config" / "egress.yml")
             stack_dir = root / "hello-test"
             stack_dir.mkdir()
             for name in (
@@ -22,6 +24,8 @@ class DeployInfraTests(unittest.TestCase):
                 "init-edge-network.sh",
                 "init-egress-network.sh",
                 "check-egress.sh",
+                "egress-profiles.py",
+                "prune-egress-profiles.sh",
                 "check-nginx.sh",
             ):
                 shutil.copy2(ROOT / "scripts" / name, root / "scripts" / name)
@@ -29,19 +33,23 @@ class DeployInfraTests(unittest.TestCase):
             docker.write_text(
                 '#!/usr/bin/env bash\n'
                 'printf "%s @%s\\n" "$*" "$PWD" >> "$DOCKER_CALLS"\n'
+                'if [[ "$1 $2" == "ps -a" ]]; then exit 0; fi\n'
                 'if [[ "$1" == ps ]]; then printf "c1\\nc2\\nc3\\n"; exit 0; fi\n'
                 'if [[ "$1 $2" == "network inspect" ]]; then\n'
                 '  [[ "$*" == *Internal* ]] && echo true\n'
                 '  exit 0\n'
                 'fi\n'
                 'if [[ "$1" == run ]]; then\n'
-                '  case "$*" in\n'
-                '    *https://api.openai.com/*) printf 200 ;;\n'
-                '    *https://example.com/*) printf "$EGRESS_DENIED_CONNECT"; exit 56 ;;\n'
-                '    *1.1.1.1*) exit 7 ;;\n'
-                '    *http://example.com/*) exit 6 ;;\n'
+                '  net=""; prev=""\n'
+                '  for arg in "$@"; do [[ "$prev" == --network ]] && net="$arg"; prev="$arg"; done\n'
+                '  case "$net ${@: -1}" in\n'
+                '    "egress https://chatgpt.com/"|"egress-ops-agent https://openrouter.ai/") printf 200 ;;\n'
+                '    "egress https://openrouter.ai/"|"egress-ops-agent https://chatgpt.com/") printf 403; exit 56 ;;\n'
+                '    *https://example.com/) printf "$EGRESS_DENIED_CONNECT"; exit 56 ;;\n'
+                '    *1.1.1.1/) exit 7 ;;\n'
+                '    *http://example.com/) exit 6 ;;\n'
                 '  esac\n'
-                '  exit 0\n'
+                '  exit 99\n'
                 'fi\n'
                 'if [[ "$1" == inspect ]]; then\n'
                 '  printf "infra-vps-nginx:local\\tinfra-vps\\t/infra\\n"\n'
@@ -73,6 +81,9 @@ class DeployInfraTests(unittest.TestCase):
                 cwd=root,
                 env=env,
             )
+            self.env_file = (root / ".env").read_text()
+            self.egress_compose = ((root / "docker-compose.egress.yml").read_text()
+                                   if (root / "docker-compose.egress.yml").exists() else None)
             return result, (root / "docker-calls").read_text()
 
     def test_deploy_preserves_remaining_ci_commands(self):
@@ -88,16 +99,24 @@ class DeployInfraTests(unittest.TestCase):
     def test_deploys_egress_proxy_and_checks_isolation(self):
         result, calls = self.run_deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("network inspect --format {{.Internal}} egress", calls)
-        self.assertRegex(calls, r"compose build --pull --build-arg SECURITY_REFRESH=\d{8}T\d{6} nginx egress-proxy")
-        self.assertIn("compose up -d --wait egress-proxy", calls)
+        self.assertIn("network inspect --format {{.Internal}} egress @", calls)
+        self.assertIn("network inspect --format {{.Internal}} egress-ops-agent @", calls)
+        self.assertRegex(calls, r"compose build --pull --build-arg SECURITY_REFRESH=\d{8}T\d{6} nginx egress-proxy @")
+        self.assertIn("compose up -d --wait egress-proxy egress-proxy-ops-agent @", calls)
+        self.assertLess(calls.index("ps -a --filter label=infra-vps.egress-profile"),
+                        calls.index("compose up -d --wait egress-proxy"))
         self.assertLess(calls.index("compose up -d --wait egress-proxy"), calls.index("run --rm --network egress"))
+        self.assertIn("run --rm --network egress-ops-agent", calls)
         self.assertIn("Egress isolation OK.", result.stdout)
+        self.assertIn("COMPOSE_FILE=docker-compose.yml:docker-compose.egress.yml", self.env_file)
+        self.assertIn("  egress-proxy-ops-agent:", self.egress_compose)
+        self.assertLess(calls.index("network inspect --format {{.Internal}} egress-ops-agent"),
+                        calls.index("compose config"))
 
     def test_broken_egress_isolation_fails_deploy(self):
         result, calls = self.run_deploy(egress_denied_connect="200")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("FAIL denied", result.stdout)
+        self.assertIn("FAIL [codex on egress] https://example.com/", result.stdout)
         self.assertNotIn("CI_DONE", result.stdout)
 
     def test_recreates_other_stacks_using_the_nginx_image(self):

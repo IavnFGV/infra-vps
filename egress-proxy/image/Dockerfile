@@ -1,5 +1,6 @@
-# Egress proxy for isolated containers (network `egress`, internal: true):
-# tinyproxy that lets out only hosts from config/egress-allowlist.txt.
+# Egress proxy for isolated containers (internal networks `egress*`):
+# tinyproxy that lets out only the hosts of one profile of config/egress.yml
+# (one container per profile, domains in EGRESS_DOMAINS).
 # Contract: docs/egress-proxy.md. Rebuilt on every infra deploy and weekly
 # (.github/workflows/deploy.yml) to pick up Alpine security fixes.
 FROM alpine:3.25.0

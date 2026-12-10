@@ -1,3 +1,4 @@
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -57,11 +58,11 @@ class AllowlistToFilterTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIsNone(filter_text)
 
-    def test_repo_allowlist_is_valid_and_has_the_codex_hosts(self):
-        result, filter_text = self.convert((ROOT / "config" / "egress-allowlist.txt").read_text())
-        self.assertEqual(result.returncode, 0, result.stderr)
-        for host in ("chatgpt.com", "ab.chatgpt.com", "api.openai.com"):
-            self.assertTrue(self.matches(filter_text, host), host)
+    def test_entrypoint_turns_egress_domains_into_the_filter(self):
+        entrypoint = (IMAGE_DIR / "entrypoint.sh").read_text()
+        self.assertIn("EGRESS_DOMAINS", entrypoint)
+        self.assertIn("set -euf", entrypoint)
+        self.assertIn("/tmp/egress-filter", entrypoint)
 
 
 class ProxyImageAndComposeTests(unittest.TestCase):
@@ -75,18 +76,137 @@ class ProxyImageAndComposeTests(unittest.TestCase):
             self.assertRegex(conf, rf"(?m)^{re.escape(line)}$")
         self.assertIn("/tmp/egress-filter", (IMAGE_DIR / "entrypoint.sh").read_text())
 
-    def test_compose_service_networks_and_labels(self):
+    def test_static_compose_has_no_egress_service(self):
         compose = (ROOT / "docker-compose.yml").read_text()
-        service = compose.split("\n  egress-proxy:\n", 1)[1].split("\nnetworks:\n", 1)[0]
-        self.assertIn("image: infra-vps-egress-proxy:local", service)
-        self.assertIn("infra-vps.fix: github-workflow", service)
-        self.assertIn("./config/egress-allowlist.txt:/etc/egress-proxy/allowlist.txt:ro", service)
-        self.assertIn('max-size: "10m"', service)
-        self.assertRegex(service, r"egress:\n\s+aliases:\n\s+- egress-proxy")
-        self.assertNotIn("edge", service)
-        self.assertNotIn("ports:", service)
-        top_networks = compose.split("\nnetworks:\n", 1)[1]
-        self.assertRegex(top_networks, r"egress:\n\s+external: true\n\s+name: \$\{EGRESS_NETWORK:-egress\}")
+        self.assertNotIn("\n  egress-proxy:", compose)
+        self.assertNotIn("egress-allowlist", compose)
+
+
+def load_profiles_module():
+    spec = importlib.util.spec_from_file_location("egress_profiles", ROOT / "scripts" / "egress-profiles.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+profiles_mod = load_profiles_module()
+
+
+class EgressProfilesTests(unittest.TestCase):
+    TWO = ("# top comment\n"
+           "codex:   # legacy\n"
+           "  - chatgpt.com\n"
+           "  - OpenAI.com  # trailing\n"
+           "\n"
+           "ops-agent:\n"
+           "  - openrouter.ai\n")
+
+    def test_parses_profiles_in_order(self):
+        self.assertEqual(profiles_mod.parse(self.TWO),
+                         {"codex": ["chatgpt.com", "openai.com"], "ops-agent": ["openrouter.ai"]})
+
+    def test_rejects_bad_files(self):
+        cases = {
+            "codex:\n  - *.chatgpt.com\n": "invalid domain",
+            "codex:\n  - https://chatgpt.com\n": "invalid domain",
+            "codex:\n  - localhost\n": "invalid domain",
+            "codex:\n": "has no domains",
+            "codex:\n  - a.com\nops:\n": "has no domains",
+            "# nothing\n": "no profiles",
+            "  - a.com\ncodex:\n  - b.com\n": "before any profile",
+            "codex:\n  - a.com\ncodex:\n  - b.com\n": "listed twice",
+            "Codex:\n  - a.com\n": "invalid profile name",
+            "co_dex:\n  - a.com\n": "invalid profile name",
+            "codex: [a.com]\n": "expected",
+            "codex:\n  a.com\n": "expected",
+            "codex:\n  - a.com b.com\n": "expected",
+            "codex:\n  - a.com\n  nested:\n": "expected",
+        }
+        for text, message in cases.items():
+            with self.subTest(text=text):
+                with self.assertRaises(profiles_mod.ConfigError) as error:
+                    profiles_mod.parse(text)
+                self.assertIn(message, str(error.exception))
+
+    def test_codex_keeps_legacy_names_others_get_their_own(self):
+        self.assertEqual((profiles_mod.network("codex"), profiles_mod.service("codex")),
+                         ("egress", "egress-proxy"))
+        self.assertEqual((profiles_mod.network("ops-agent"), profiles_mod.service("ops-agent")),
+                         ("egress-ops-agent", "egress-proxy-ops-agent"))
+
+    def test_list_has_own_and_foreign_test_hosts(self):
+        lines = profiles_mod.list_lines(profiles_mod.parse(self.TWO))
+        self.assertEqual(lines, [
+            "codex\tegress\tegress-proxy\tchatgpt.com\topenrouter.ai",
+            "ops-agent\tegress-ops-agent\tegress-proxy-ops-agent\topenrouter.ai\tchatgpt.com",
+        ])
+
+    def test_foreign_host_skips_domains_the_profile_also_allows(self):
+        profiles = {"a": ["openai.com", "x.org"], "b": ["api.openai.com", "openai.com", "y.org"],
+                    "solo": ["z.org"]}
+        self.assertEqual(profiles_mod.foreign_host(profiles, "a"), "y.org")
+        self.assertEqual(profiles_mod.foreign_host({"solo": ["z.org"]}, "solo"), "-")
+
+    def test_generated_compose_one_isolated_proxy_per_profile(self):
+        compose = profiles_mod.compose(profiles_mod.parse(self.TWO))
+        services = compose.split("\nnetworks:\n")[0]
+        blocks = {}
+        for block in services.split("\n  # Only way out of network")[1:]:
+            name = re.search(r"(?m)^  (\S+):$", block).group(1)
+            blocks[name] = block
+        self.assertEqual(sorted(blocks), ["egress-proxy", "egress-proxy-ops-agent"])
+        for name, network, profile, domains in (
+                ("egress-proxy", "egress", "codex", "chatgpt.com openai.com"),
+                ("egress-proxy-ops-agent", "egress-ops-agent", "ops-agent", "openrouter.ai")):
+            block = blocks[name]
+            self.assertIn("image: infra-vps-egress-proxy:local", block)
+            self.assertIn("context: ./egress-proxy/image", block)
+            self.assertIn("infra-vps.fix: github-workflow", block)
+            self.assertIn("infra-vps.fix.workflow: deploy.yml", block)
+            self.assertIn(f"infra-vps.egress-profile: {profile}", block)
+            self.assertIn(f'EGRESS_DOMAINS: "{domains}"', block)
+            self.assertIn("read_only: true", block)
+            self.assertIn("cap_drop: [ALL]", block)
+            self.assertIn('max-size: "10m"', block)
+            # its own network with the common alias + the internet side, nothing else
+            nets = block.split("    networks:\n", 1)[1]
+            self.assertRegex(nets, rf"^      {re.escape(network)}:\n        aliases:\n          - egress-proxy\n")
+            self.assertEqual(re.findall(r"(?m)^      (\S+):", nets), [network, "default"])
+            self.assertNotIn("edge", block)
+            self.assertNotIn("ports:", block)
+        top = compose.split("\nnetworks:\n", 1)[1]
+        self.assertIn("  egress:\n    external: true\n    name: egress\n", top)
+        self.assertIn("  egress-ops-agent:\n    external: true\n    name: egress-ops-agent\n", top)
+
+    def test_repo_config_is_valid_with_codex_and_ops_agent(self):
+        profiles = profiles_mod.parse((ROOT / "config" / "egress.yml").read_text())
+        self.assertTrue(profiles_mod.allowed(profiles["codex"], "ab.chatgpt.com"))
+        self.assertTrue(profiles_mod.allowed(profiles["codex"], "api.openai.com"))
+        self.assertIn("ops-agent", profiles)
+        # never open Telegram to an agent's proxy (an injected agent could post secrets)
+        for domains in profiles.values():
+            self.assertFalse(profiles_mod.allowed(domains, "api.telegram.org"))
+
+    def test_cli_compose_and_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "egress.yml"
+            config.write_text(self.TWO)
+            out = Path(directory) / "compose.yml"
+            script = str(ROOT / "scripts" / "egress-profiles.py")
+            result = subprocess.run(["python3", script, "--config", str(config), "compose", str(out)],
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("egress-proxy-ops-agent:", out.read_text())
+            result = subprocess.run(["python3", script, "--config", str(config), "list"],
+                                    text=True, capture_output=True)
+            self.assertEqual(len(result.stdout.splitlines()), 2)
+            config.write_text("codex:\n  - bad_domain\n")
+            out.unlink()
+            result = subprocess.run(["python3", script, "--config", str(config), "compose", str(out)],
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("invalid domain", result.stderr)
+            self.assertFalse(out.exists())
 
 
 class InitEgressNetworkTests(unittest.TestCase):
@@ -105,6 +225,19 @@ class InitEgressNetworkTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("network create --internal egress", calls)
 
+    def test_new_profile_network_gets_the_profile_label(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake_docker(root, '[[ "$2" == inspect ]] && exit 1\nexit 0\n')
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                   "DOCKER_CALLS": str(root / "calls")}
+            result = subprocess.run(["bash", str(ROOT / "scripts" / "init-egress-network.sh"),
+                                     "egress-ops-agent", "ops-agent"],
+                                    text=True, capture_output=True, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("network create --internal --label infra-vps.egress-profile=ops-agent "
+                          "egress-ops-agent", (root / "calls").read_text())
+
     def test_keeps_existing_internal_network(self):
         result, calls = self.run_init('[[ "$2" == inspect ]] && echo true\nexit 0\n')
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -118,55 +251,138 @@ class InitEgressNetworkTests(unittest.TestCase):
 
 
 class CheckEgressTests(unittest.TestCase):
-    def run_check(self, allowed='printf 200', denied='printf 403; exit 56',
-                  direct='exit 7', dns='exit 6'):
+    CONFIG = "codex:\n  - chatgpt.com\n  - openai.com\nops-agent:\n  - openrouter.ai\n"
+    DEFAULTS = {
+        "https://chatgpt.com/": "printf 200",
+        "https://openrouter.ai/": "printf 200",
+        "https://example.com/": "printf 403; exit 56",
+        "https://1.1.1.1/": "exit 7",
+        "http://example.com/": "exit 6",
+    }
+
+    def run_check(self, overrides=None, config=CONFIG):
+        """overrides: {"<network> <url>": shell}; own domain of a profile -> 200,
+        a domain of the other profile -> 403 unless overridden."""
+        overrides = overrides or {}
+        cases = []
+        for network, own, foreign in (("egress", "chatgpt.com", "openrouter.ai"),
+                                      ("egress-ops-agent", "openrouter.ai", "chatgpt.com")):
+            cases.append((f"{network} https://{foreign}/", "printf 403; exit 56"))
+            for url, body in self.DEFAULTS.items():
+                if url != f"https://{foreign}/":
+                    cases.append((f"{network} {url}", body))
+        cases = [(key, overrides.get(key, body)) for key, body in cases]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            (root / "egress.yml").write_text(config)
             fake_docker(root, (
-                'case "$*" in\n'
-                f'  *https://api.openai.com/*) {allowed} ;;\n'
-                f'  *https://example.com/*) {denied} ;;\n'
-                f'  *1.1.1.1*) {direct} ;;\n'
-                f'  *http://example.com/*) {dns} ;;\n'
+                'net=""; prev=""\n'
+                'for arg in "$@"; do [[ "$prev" == --network ]] && net="$arg"; prev="$arg"; done\n'
+                'case "$net ${@: -1}" in\n'
+                + "".join(f'  "{key}") {body} ;;\n' for key, body in cases)
+                + '  *) echo "unexpected probe" >&2; exit 99 ;;\n'
                 'esac\n'))
             env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
-                   "DOCKER_CALLS": str(root / "calls")}
+                   "DOCKER_CALLS": str(root / "calls"), "EGRESS_CONFIG": str(root / "egress.yml")}
             result = subprocess.run(["bash", str(ROOT / "scripts" / "check-egress.sh")],
                                     text=True, capture_output=True, env=env)
-            calls = (root / "calls").read_text()
+            calls = (root / "calls").read_text() if (root / "calls").exists() else ""
             for line in calls.splitlines():
-                self.assertTrue(line.startswith("run --rm --network egress --entrypoint curl "
-                                                "infra-vps-egress-proxy:local"), line)
-            return result
+                self.assertRegex(line, r"^run --rm --network egress(-ops-agent)? --entrypoint curl "
+                                       r"infra-vps-egress-proxy:local ")
+            return result, calls
 
-    def test_all_good(self):
-        result = self.run_check()
+    def test_all_good_for_every_profile(self):
+        result, calls = self.run_check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(result.stdout.count("OK "), 4, result.stdout)
+        self.assertEqual(result.stdout.count("OK "), 10, result.stdout)
+        self.assertIn("OK   [ops-agent on egress-ops-agent] https://chatgpt.com/ via proxy: 403", result.stdout)
+        self.assertIn("OK   [codex on egress] https://openrouter.ai/ via proxy: 403", result.stdout)
+        self.assertNotIn("unexpected", result.stderr)
+
+    def test_other_profiles_domain_passing_is_broken(self):
+        result, _ = self.run_check({"egress-ops-agent https://chatgpt.com/": "printf 200"})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FAIL [ops-agent on egress-ops-agent] https://chatgpt.com/", result.stdout)
 
     def test_denied_domain_passing_is_broken(self):
-        result = self.run_check(denied='printf 200')
+        result, _ = self.run_check({"egress https://example.com/": "printf 200"})
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("FAIL denied", result.stdout)
+        self.assertIn("FAIL [codex on egress] https://example.com/", result.stdout)
 
     def test_direct_connection_is_broken(self):
-        result = self.run_check(direct='exit 0')
+        result, _ = self.run_check({"egress-ops-agent https://1.1.1.1/": "exit 0"})
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("FAIL direct", result.stdout)
+        self.assertIn("FAIL [ops-agent on egress-ops-agent] direct", result.stdout)
 
     def test_dns_leak_is_broken(self):
-        result = self.run_check(dns='exit 7')
+        result, _ = self.run_check({"egress http://example.com/": "exit 7"})
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("FAIL DNS", result.stdout)
+        self.assertIn("FAIL [codex on egress] DNS", result.stdout)
 
     def test_probe_that_cannot_run_is_broken(self):
-        result = self.run_check(denied='exit 125', direct='exit 125', dns='exit 125')
+        result, _ = self.run_check({f"egress {url}": "exit 125" for url in self.DEFAULTS})
         self.assertEqual(result.returncode, 1, result.stdout)
 
     def test_unreachable_allowed_domain_only_warns(self):
-        result = self.run_check(allowed='printf 000; exit 28')
+        result, _ = self.run_check({"egress-ops-agent https://openrouter.ai/": "printf 000; exit 28"})
         self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("WARN allowed", result.stdout)
+        self.assertIn("WARN [ops-agent on egress-ops-agent] own", result.stdout)
+
+    def test_single_profile_has_no_cross_check(self):
+        result, calls = self.run_check(config="codex:\n  - chatgpt.com\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count("OK "), 4, result.stdout)
+        self.assertNotIn("egress-ops-agent", calls)
+
+    def test_invalid_config_is_broken(self):
+        result, _ = self.run_check(config="codex:\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("has no domains", result.stderr)
+
+
+class PruneEgressProfilesTests(unittest.TestCase):
+    def run_prune(self, profiles, containers="", networks="", attached=""):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake_docker(root, (
+                'case "$1 $2" in\n'
+                '  "ps -a") printf "$PS_OUT" ;;\n'
+                '  "network ls") printf "$NET_OUT" ;;\n'
+                '  "network inspect") printf "$ATTACHED" ;;\n'
+                'esac\n'))
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                   "DOCKER_CALLS": str(root / "calls"), "PS_OUT": containers,
+                   "NET_OUT": networks, "ATTACHED": attached}
+            result = subprocess.run(["bash", str(ROOT / "scripts" / "prune-egress-profiles.sh"), *profiles],
+                                    text=True, capture_output=True, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result, (root / "calls").read_text()
+
+    def test_removes_proxy_and_free_network_of_a_removed_profile(self):
+        result, calls = self.run_prune(
+            ["codex"],
+            containers=r"aaa\tcodex\tinfra-vps-egress-proxy-1\nbbb\tops-agent\tinfra-vps-egress-proxy-ops-agent-1\n",
+            networks=r"egress-ops-agent\tops-agent\n")
+        self.assertIn("rm -f bbb", calls)
+        self.assertNotIn("rm -f aaa", calls)
+        self.assertIn("network rm egress-ops-agent", calls)
+        self.assertIn("label=infra-vps.egress-profile", calls)
+
+    def test_keeps_network_with_attached_containers_and_warns(self):
+        result, calls = self.run_prune(
+            ["codex"], networks=r"egress-ops-agent\tops-agent\n", attached="ops-agent-1 ")
+        self.assertNotIn("network rm", calls)
+        self.assertIn("WARNING", result.stdout)
+        self.assertIn("ops-agent-1", result.stdout)
+
+    def test_keeps_current_profiles(self):
+        result, calls = self.run_prune(
+            ["codex", "ops-agent"],
+            containers=r"bbb\tops-agent\tinfra-vps-egress-proxy-ops-agent-1\n",
+            networks=r"egress-ops-agent\tops-agent\n")
+        self.assertNotIn("rm -f", calls)
+        self.assertNotIn("network rm", calls)
 
 
 if __name__ == "__main__":

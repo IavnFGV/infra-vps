@@ -31,3 +31,6 @@ __pycache__/
 # Data
 data/
 key
+
+# Generated from config/egress.yml by scripts/egress-profiles.py (deploy)
+docker-compose.egress.yml

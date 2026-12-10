@@ -14,8 +14,8 @@ GitHub Actions.
 2. `docs/codex-handoff.md` — scope and constraints (no k8s/Traefik/Ansible...)
 3. `docs/server-layout.md` — paths on the server
 4. `docs/security-updates.md` — updates, security report, auto-fix buttons
-5. `docs/egress-proxy.md` — internal network `egress` + allowlist proxy
-   for isolated (Codex) containers
+5. `docs/egress-proxy.md` — egress profiles (`config/egress.yml`): an internal
+   network + allowlist proxy per profile for isolated (agent) containers
 6. `docs/fail2ban.md` — SSH bans (`010-setup-fail2ban.sh`)
 7. `CHANGELOG.md` — what changed and why, newest first
 
@@ -39,6 +39,11 @@ GitHub Actions.
   e.g. Dockge). Without either, its findings are routed to "upstream".
 - systemd units run without `HOME`; scripts with `set -u` must not expand it bare.
 - `pgrep -f <name>` over `ssh` matches the ssh command line itself.
+- `docker compose` in the repo dir on the server reads
+  `COMPOSE_FILE=docker-compose.yml:docker-compose.egress.yml` from `.env`; the
+  second file is generated (gitignored) from `config/egress.yml` by the deploy.
+  On a fresh clone run `006-deploy-infra.sh` (or `scripts/egress-profiles.py
+  compose docker-compose.egress.yml`) before any `docker compose`.
 - egress-proxy: any request to tinyproxy (even a healthcheck to itself) is
   logged, and a host-less one as a deny; the healthcheck reads
   `/proc/net/tcp` instead so the decision log stays clean. Through the proxy,
