@@ -3,6 +3,16 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 ## 2026-12-11
+- Server agent repo IavnFGV/ops-agent (issue #9, private): skeleton stack
+  `/opt/dockge/stacks/ops-agent`, deployed by its own CI like report-hub but
+  cloned with a read-only deploy key. Container `agent` on `egress-ops-agent`
+  only, uid 10001, read-only, no capabilities, no docker.sock, read-only
+  journal / nginx host log / security report / fail2ban.log; verified on every
+  deploy by its `deploy/verify.sh`. Not registered (no domain, not on `edge`).
+  Here: `010-setup-fail2ban.sh` switches `/etc/logrotate.d/fail2ban` to
+  `copytruncate`, because a single-file bind mount would keep the rotated
+  inode. Docs: `server-layout.md`, `gitops-services.md`, `egress-proxy.md`,
+  `fail2ban.md`.
 - fail2ban for nginx (issue #12): jails `nginx-scan` (3 scanner-path requests
   such as `/.env`, `/.git/`, `*.php`, `/boaform` answered 4xx in 1 h -> 1 day)
   and `nginx-4xx` (100 x 400/403/404/405/444 in 10 min -> 1 h; ACME,

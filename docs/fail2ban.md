@@ -10,7 +10,11 @@ bootstrap sequence and every infra deploy runs it, so a new server gets it
 without extra steps. Managed files (re-run the script instead of editing):
 `/etc/fail2ban/jail.d/infra-vps.local`,
 `/etc/fail2ban/filter.d/infra-vps-nginx-{scan,4xx}.conf`,
-`/etc/logrotate.d/infra-vps-nginx`.
+`/etc/logrotate.d/infra-vps-nginx`. It also switches Ubuntu's
+`/etc/logrotate.d/fail2ban` from `create` to `copytruncate`: the server agent
+(IavnFGV/ops-agent) bind-mounts `/var/log/fail2ban.log` as a single file,
+and a file bind mount pins the inode (after a `create` rotation the container
+would keep reading the old file).
 
 ## Jails
 

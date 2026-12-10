@@ -106,6 +106,13 @@ networks:
 - Do not edit `nginx/sites/*.conf` manually.
 - Do not store plaintext secrets in Git.
 - Do not register a service before its stack is already reachable on `edge`.
+- A stack without a public endpoint (no domain, not on `edge`, e.g.
+  `ops-agent`) is not registered: `infra-vps-register` is ingress only and
+  requires `DOMAIN`. Dockge still lists it (`/opt/dockge/stacks/<stack>`) and
+  the security report scans it like any running container.
+- A private service repo cannot be cloned anonymously like report-hub: the
+  server reads it with a per-repo read-only deploy key in `~deploy/.ssh/`
+  (`git config core.sshCommand` in the checkout; see ops-agent's README).
 - A container that runs an agent over untrusted text (Codex, ...) joins only
   only its own egress profile's internal network (`egress-<service>`) and
   goes out through `egress-proxy`; see `docs/egress-proxy.md` for its contract.

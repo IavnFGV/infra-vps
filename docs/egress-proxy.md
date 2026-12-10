@@ -32,7 +32,7 @@ englishbot-artist:  # network `egress-englishbot-artist`: heroine-artist
 report-hub-codex:   # network `egress-report-hub-codex`: codex-triager
   - chatgpt.com
   - ...           # the same OpenAI domains
-ops-agent:        # network `egress-ops-agent`
+ops-agent:        # network `egress-ops-agent`: IavnFGV/ops-agent `agent`
   - openrouter.ai
 ```
 
@@ -139,6 +139,18 @@ Rules:
 - Removing a profile: first move its services off the network, then remove
   the block. A deploy that finds the network still in use keeps it (with a
   WARNING) but removes the proxy: those services lose their way out.
+
+## Users
+
+| profile | container | repo |
+| --- | --- | --- |
+| `englishbot-artist` | `heroine-artist` | EnglishBot-with-agents |
+| `report-hub-codex` | `codex-triager` | report-hub |
+| `ops-agent` | `agent` (server agent; since 2026-12-11) | ops-agent (private) |
+
+ops-agent checks its own isolation on every deploy (`deploy/verify.sh`:
+`docker inspect` -> only `egress-ops-agent`, read-only, no root, no
+docker.sock; from inside: `1.1.1.1:443` unreachable, no outside DNS).
 
 ## What it does not protect
 

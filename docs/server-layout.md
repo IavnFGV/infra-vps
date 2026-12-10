@@ -30,6 +30,16 @@ Suggested layout on the VPS:
 - `/var/log/infra-vps-nginx/access.log` - copy of the nginx access log that survives
   container recreation (14 days, logrotate); read by fail2ban (`docs/fail2ban.md`)
 
+## Stacks without ingress
+
+- `/opt/dockge/stacks/ops-agent` - the server agent (private repo
+  IavnFGV/ops-agent, deployed by its own CI; the server reads the repo with
+  the read-only deploy key `~deploy/.ssh/ops-agent-deploy`). No domain, no
+  `edge`, so it is not in the service registry. Only network
+  `egress-ops-agent`; host sources read-only: `/var/log/journal`,
+  `/run/log/journal`, `/var/log/infra-vps-nginx`, `/var/log/infra-vps-security`,
+  `/var/log/fail2ban.log` (as `/host/<path>` inside).
+
 ## Notes
 
 - Keep application data out of the git repo.

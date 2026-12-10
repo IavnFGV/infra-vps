@@ -18,12 +18,15 @@ set -euo pipefail
 #                       global addresses of the default-route interface)
 #   --print-config         print the jail file and exit (no root needed; tests)
 #   --print-filter <name>  print filter infra-vps-<name> (nginx-scan, nginx-4xx)
+#   --fix-logrotate <file> switch a logrotate file to copytruncate (tests)
 
 VPN_SUBNET="${VPN_SUBNET:-10.0.0.0/24}"
 FAIL2BAN_IGNOREIP="${FAIL2BAN_IGNOREIP:-}"
 JAIL_FILE="/etc/fail2ban/jail.d/infra-vps.local"
 FILTER_DIR="/etc/fail2ban/filter.d"
 LOGROTATE_FILE="/etc/logrotate.d/infra-vps-nginx"
+# Ubuntu's own rotation of /var/log/fail2ban.log (package conffile).
+FAIL2BAN_LOGROTATE_FILE="/etc/logrotate.d/fail2ban"
 # nginx (docker-compose.yml) writes a second copy of its access log here: the
 # copy in `docker logs` is lost every time the container is recreated, i.e.
 # on every deploy.
@@ -158,7 +161,25 @@ ${NGINX_ACCESS_LOG} {
 EOF
 }
 
+# The server agent (IavnFGV/ops-agent) mounts /var/log/fail2ban.log as a
+# single file, read-only. A bind mount pins the inode: with the package's
+# `create` the container would keep reading the rotated file forever. Rotate
+# it in place instead (`copytruncate`; fail2ban's flushlogs still runs).
+# Edits only active `create` lines, idempotent; prints "changed" on change.
+logrotate_copytruncate() {
+  local file="$1"
+  [[ -f "${file}" ]] || return 0
+  grep -qE '^[[:space:]]*copytruncate([[:space:]]|$)' "${file}" && return 0
+  sed -i -E '/^[[:space:]]*create([[:space:]]|$)/d' "${file}"
+  sed -i -E '0,/\{[[:space:]]*$/s//{\n    copytruncate/' "${file}"
+  echo changed
+}
+
 case "${1:-}" in
+  --fix-logrotate)
+    logrotate_copytruncate "${2:?logrotate file}"
+    exit 0
+    ;;
   --print-config)
     jail_config
     exit 0
@@ -195,6 +216,7 @@ write_managed() {
 install -d -m 0755 "${NGINX_LOG_DIR}"
 [[ -e "${NGINX_ACCESS_LOG}" ]] || install -m 0644 /dev/null "${NGINX_ACCESS_LOG}"
 write_managed "${LOGROTATE_FILE}" "$(logrotate_config)" >/dev/null
+logrotate_copytruncate "${FAIL2BAN_LOGROTATE_FILE}" >/dev/null
 
 changed=""
 changed+="$(write_managed "${FILTER_DIR}/infra-vps-nginx-scan.conf" "$(filter_config nginx-scan)")"

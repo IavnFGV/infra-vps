@@ -126,6 +126,28 @@ class Fail2banConfigTests(unittest.TestCase):
         self.assertIn("access_log /var/log/nginx-host/access.log main;", nginx_conf)
         self.assertIn("- /var/log/infra-vps-nginx:/var/log/nginx-host\n", compose)
 
+    def test_fail2ban_log_rotates_in_place_for_ops_agent(self):
+        """ops-agent bind-mounts fail2ban.log as a file: rotation must keep the inode."""
+        import tempfile
+        ubuntu = (
+            "/var/log/fail2ban.log {\n\n    weekly\n    rotate 4\n    notifempty\n"
+            "    postrotate\n\tfail2ban-client flushlogs 1>/dev/null\n    endscript\n\n"
+            "    # create 640 fail2ban adm\n    create 640 root adm\n}\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fail2ban"
+            path.write_text(ubuntu)
+            self.assertEqual(run_script("--fix-logrotate", str(path)).strip(), "changed")
+            fixed = path.read_text()
+            self.assertEqual(run_script("--fix-logrotate", str(path)), "")
+            self.assertEqual(path.read_text(), fixed)
+        active = [l.strip() for l in fixed.splitlines() if l.strip() and not l.strip().startswith("#")]
+        self.assertIn("copytruncate", active)
+        self.assertFalse([l for l in active if l.startswith("create")])
+        self.assertIn("# create 640 fail2ban adm", fixed)
+        self.assertIn("fail2ban-client flushlogs", fixed)
+        self.assertTrue(fixed.startswith("/var/log/fail2ban.log {\n    copytruncate\n"))
+
     def test_deploy_runs_it(self):
         workflow = (ROOT / ".github" / "workflows" / "deploy.yml").read_text()
         self.assertIn("sudo ./scripts/010-setup-fail2ban.sh", workflow)

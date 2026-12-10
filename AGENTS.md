@@ -5,7 +5,8 @@ Infrastructure of one VPS (`ssh vps1`, Ubuntu, Docker with the containerd
 image store): shared nginx + certbot, service registry, scheduled tasks,
 backups, host security updates, the daily security report with Telegram
 auto-fix buttons, and Dockge (stack UI, localhost only).
-Applications (EnglishBot-with-agents, tts-service, ...) live in their own
+Applications (EnglishBot-with-agents, tts-service, report-hub, the server
+agent ops-agent (private), ...) live in their own
 repos and deploy themselves into `/opt/dockge/stacks/<service>` via their
 GitHub Actions.
 
@@ -44,6 +45,13 @@ GitHub Actions.
   not INPUT (`docs/fail2ban.md`); in fail2ban set `chain = DOCKER-USER` as a
   jail option, `iptables[chain=...]` is silently overridden to INPUT.
 - `pgrep -f <name>` over `ssh` matches the ssh command line itself.
+- A bind mount of a single host file pins its inode: after a logrotate
+  `create` rotation the container reads the old file forever. ops-agent mounts
+  `/var/log/fail2ban.log`, so `010-setup-fail2ban.sh` switches it to
+  `copytruncate`. Short compose volume syntax also creates a missing source as
+  a root-owned directory: use `bind: {create_host_path: false}`.
+- Private service repos (ops-agent) are cloned on the server with a read-only
+  deploy key (`~deploy/.ssh/<repo>-deploy`), not anonymously.
 - `docker compose` in the repo dir on the server reads
   `COMPOSE_FILE=docker-compose.yml:docker-compose.egress.yml` from `.env`; the
   second file is generated (gitignored) from `config/egress.yml` by the deploy.
