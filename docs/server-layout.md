@@ -38,7 +38,17 @@ Suggested layout on the VPS:
   `edge`, so it is not in the service registry. Only network
   `egress-ops-agent`; host sources read-only: `/var/log/journal`,
   `/run/log/journal`, `/var/log/infra-vps-nginx`, `/var/log/infra-vps-security`,
-  `/var/log/fail2ban.log` (as `/host/<path>` inside).
+  `/var/log/fail2ban.log` (as `/host/<path>` inside); request results
+  read-only and the request inbox read-write (`/host/agent-requests/...`,
+  the agent's only writable mount).
+
+## Agent requests (docs/agent-requests.md)
+
+- `/var/lib/infra-vps/agent-requests/inbox` - 1 MiB tmpfs owned by uid 10001
+  (ops-agent writes requests; systemd mount unit from `009-setup-security-fix-bot.sh`)
+- `/var/lib/infra-vps/agent-requests/results` - `root:10001` 0750, results (read-only in the agent)
+- `/var/lib/infra-vps/agent-executor/state.json` - root only: pending approvals
+- `/etc/infra-vps/agent-allow.json` - root 0600: allow rules ("Always" presses)
 
 ## Notes
 

@@ -167,6 +167,10 @@ must cover the repo.
 A new kind of fix = a function in `EXECUTORS` (`security-fix-bot.py`) plus
 its rule in `FIX_ACTIONS` / `plan_fixes` (summarizer).
 
+The same bot also answers root requests of the server agent (buttons
+"Один раз / Всегда / Отклонить", allow rules), off unless `AGENT_REQUESTS=on`:
+`docs/agent-requests.md`. The report buttons do not depend on it.
+
 ### GitHub token for `github-workflow`
 
 Fine-grained personal access token: repositories `infra-vps`,

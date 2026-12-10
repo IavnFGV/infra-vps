@@ -3,6 +3,20 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 ## 2026-12-11
+- Executor of the server agent's root requests (issue #8), inside the
+  security-fix bot (`scripts/agent_executor.py`), **off by default**
+  (`AGENT_REQUESTS=on` in the notify config). The agent writes
+  `{id, argv, reason, service}` into a 1 MiB tmpfs inbox owned by uid 10001
+  (systemd mount unit from `009-setup-security-fix-bot.sh`); results come back
+  in a root-written folder mounted read-only. A request is argv, run without a
+  shell with a clean environment. Rules (`/etc/infra-vps/agent-allow.json`,
+  root only) match the whole argv: literals or whole-element placeholders
+  `{name} {int} {ip} {pkg}`, never prefixes; "Always" stores the exact argv
+  and is not offered for interpreters/wrappers. Otherwise Telegram asks
+  (Один раз / Всегда / Отклонить): admin only, one-time nonce bound to the
+  message that showed the command, no replays, TTL 30 min -> refusal, at most
+  10 automatic runs per hour and 5 waiting requests. Journal: `fixes.log`.
+  Report buttons unchanged. Docs: `docs/agent-requests.md`.
 - Read-only Docker API for the server agent (issue #7): service `docker-ro`
   (own stdlib Python proxy, `docker-ro/image/`) holds `docker.sock` and is
   only on `egress-ops-agent` (no default network, no ports), address

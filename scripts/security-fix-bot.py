@@ -16,22 +16,30 @@ Telegram (outbound only, no webhook), and on a button press:
 Adding a new kind of fix = one function in EXECUTORS + its rule in
 security-report-summarize.py (FIX_ACTIONS / plan_fixes).
 
+The same bot also answers the server agent's root requests (infra-vps#8,
+scripts/agent_executor.py, docs/agent-requests.md) when AGENT_REQUESTS=on:
+before every getUpdates it takes requests from the agent's inbox, runs those
+an allow rule covers and asks about the rest (buttons areq:*).
+
 Usage:
   security-fix-bot.py            run forever (systemd: infra-vps-security-fix-bot)
   security-fix-bot.py --once     process one batch of updates and exit (tests)
   security-fix-bot.py run <id>   run a proposal from the shell, no Telegram
+  security-fix-bot.py agent-check <file>  validate an agent request, run nothing
 
 Config: the Telegram config of scripts/notify-telegram.sh, plus
   TELEGRAM_ADMIN_IDS=<id>[,<id>]  who may press (default: TELEGRAM_CHAT_ID,
                                   i.e. you in a private chat with the bot)
   GITHUB_FIX_TOKEN=enc:...        fine-grained PAT, Actions: read & write,
                                   for github-workflow fixes
+  AGENT_REQUESTS=on               answer agent requests (default off)
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import fcntl
+import importlib.util
 import json
 import os
 import re
@@ -60,6 +68,18 @@ CMD_TIMEOUT = 1800
 APT_PKG = re.compile(r"[a-z0-9][a-z0-9+.-]*(:[a-z0-9]+)?")
 
 
+def _load_agent_executor():
+    # python3 -I does not put the script's directory on sys.path.
+    spec = importlib.util.spec_from_file_location(
+        "agent_executor", Path(__file__).resolve().parent / "agent_executor.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+agent = _load_agent_executor()
+
+
 def log(text: str) -> None:
     line = f"{dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ} [fix-bot] {text}"
     print(line, flush=True)
@@ -68,6 +88,9 @@ def log(text: str) -> None:
             fh.write(line + "\n")
     except OSError:
         pass
+
+
+agent.log = log
 
 
 # ---- config ------------------------------------------------------------------
@@ -345,6 +368,9 @@ def handle_callback(tg: Telegram, config: dict, callback: dict) -> None:
         log(f"rejected {data!r} from user {user} in chat {chat}")
         answer("Нет доступа")
         return
+    if data.startswith("areq:"):
+        agent.handle_callback(tg, config, callback, answer, chat, user)
+        return
     kind, _, fix_id = data.partition(":")
     proposal = get_proposal(fix_id)
     if proposal is None:
@@ -404,15 +430,28 @@ def handle_callback(tg: Telegram, config: dict, callback: dict) -> None:
         answer("?")
 
 
+def agent_tick(tg: Telegram, config: dict) -> None:
+    """Agent requests (off by default); a failure here never stops the bot."""
+    if not agent.enabled(config):
+        return
+    try:
+        agent.tick(tg, config, config["TELEGRAM_CHAT_ID"])
+    except Exception as exc:  # noqa: BLE001 - keep the report buttons alive
+        log(f"agent-request processing failed: {type(exc).__name__}: {exc}")
+
+
 def poll(tg: Telegram, config: dict, once: bool) -> None:
     try:
         offset = int(OFFSET_FILE.read_text())
     except (OSError, ValueError):
         offset = 0
+    # With agent requests on, the inbox is looked at between shorter polls.
+    wait = 10 if agent.enabled(config) else 50
     while True:
+        agent_tick(tg, config)
         try:
             updates = tg.call("getUpdates", http_timeout=70, offset=offset,
-                              timeout=0 if once else 50,
+                              timeout=0 if once else wait,
                               allowed_updates=["callback_query"]).get("result", [])
         except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
             log(f"getUpdates failed: {exc}")
@@ -429,11 +468,14 @@ def poll(tg: Telegram, config: dict, once: bool) -> None:
                 except (urllib.error.URLError, OSError) as exc:
                     log(f"callback failed: {exc}")
         if once:
+            agent_tick(tg, config)
             return
 
 
 def main(argv: list[str]) -> int:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if len(argv) == 2 and argv[0] == "agent-check":
+        return agent.check_file(argv[1])
     config = load_config()
     if len(argv) == 2 and argv[0] == "run":
         proposal = get_proposal(argv[1])

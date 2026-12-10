@@ -21,6 +21,7 @@ class FakeApi:
         self.updates = []
         self.github_runs = []          # list returned by .../runs
         self.run_after_dispatch = None  # run that appears once dispatched
+        self.message_id = 1000          # ids of sent messages
         api = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -57,6 +58,9 @@ class FakeApi:
                     if api.run_after_dispatch:
                         api.github_runs = [*api.github_runs, api.run_after_dispatch]
                     self.reply(None, 204)
+                elif self.path.endswith("/sendMessage"):
+                    api.message_id += 1
+                    self.reply({"ok": True, "result": {"message_id": api.message_id}})
                 else:
                     self.reply({"ok": True, "result": {}})
 

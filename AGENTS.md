@@ -19,7 +19,9 @@ GitHub Actions.
    network + allowlist proxy per profile for isolated (agent) containers
 6. `docs/fail2ban.md` — SSH and nginx bans (`010-setup-fail2ban.sh`)
 7. `docs/docker-ro.md` — read-only Docker API proxy for the server agent
-8. `CHANGELOG.md` — what changed and why, newest first
+8. `docs/agent-requests.md` — root requests of the server agent (rules +
+   Telegram buttons), part of the security-fix bot, off by default
+9. `CHANGELOG.md` — what changed and why, newest first
 
 ## Server facts that are easy to get wrong
 - The repo clone on the server is `/workspaces/infra-vps` (some docs say
@@ -85,6 +87,15 @@ GitHub Actions.
 - A component opts in with compose labels `infra-vps.fix=...` (see
   `docs/security-updates.md`). New fix type = executor in `EXECUTORS` +
   rule in `FIX_ACTIONS`/`plan_fixes`.
+- Agent requests (`scripts/agent_executor.py`, loaded by the bot; buttons
+  `areq:*`): the agent writes only the tmpfs inbox; rules, pending approvals
+  and results are root-written. Never mount rules/state into the agent, never
+  let a rule match by prefix, never run a request through a shell.
+  `python3 -I` does not put `scripts/` on `sys.path`: the bot loads the module
+  by file path. The bot's stamp in 009 covers both files.
+- A tmpfs that is bind-mounted into a container must not be remounted while
+  the container runs: the container keeps the old one and the two sides stop
+  seeing each other's files (009 only warns when the mount unit changes).
 
 ## Workflow for agents
 1. Keep changes small and scripts explicit (bash + stdlib Python).
