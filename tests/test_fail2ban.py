@@ -91,7 +91,10 @@ class Fail2banConfigTests(unittest.TestCase):
             self.assertEqual(section["enabled"], "true")
             self.assertEqual(section["logpath"], "/var/log/infra-vps-nginx/access.log")
             self.assertEqual(section["filter"], f"infra-vps-{jail}")
-            self.assertIn("chain=DOCKER-USER", section["banaction"])
+            self.assertEqual(section["banaction"], "iptables[type=multiport]")
+            # Not a banaction argument: jail.conf's action_ overrides that with
+            # chain="%(chain)s" (INPUT), a bug seen live on the first deploy.
+            self.assertEqual(section["chain"], "DOCKER-USER")
             self.assertEqual(section["port"], "80,443")
         # sshd keeps the default nftables action.
         self.assertEqual(parser["sshd"]["banaction"], "nftables")

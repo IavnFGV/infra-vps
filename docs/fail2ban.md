@@ -40,8 +40,11 @@ default-route interface), Telegram's webhook senders `149.154.160.0/20` and
   packets are *forwarded*: rules in INPUT (and fail2ban's default nftables
   table, which hooks input) never see them. Docker's firewall here is
   iptables-nft (`iptables -V` → `nf_tables`), and Docker jumps from FORWARD to
-  `DOCKER-USER` first, so the jails use fail2ban's `iptables` action with
-  `chain=DOCKER-USER`. On the first ban fail2ban creates chain
+  `DOCKER-USER` first, so the jails use fail2ban's `iptables` action and the
+  jail option `chain = DOCKER-USER`. Trap: `iptables[chain=DOCKER-USER]` as a
+  banaction argument is silently ignored (jail.conf's `action_` passes
+  `chain="%(chain)s"`, default `INPUT`); the first deploy put the jump into
+  INPUT that way. On the first ban fail2ban creates chain
   `f2b-nginx-scan` (or `f2b-nginx-4xx`) and inserts
   `-p tcp -m multiport --dports 80,443 -j f2b-...` into `DOCKER-USER`.
   The port is matched after DNAT, i.e. the container port (nginx listens on

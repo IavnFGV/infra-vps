@@ -16,7 +16,9 @@ Newest first. What changed and why; details are in `docs/` and git history.
   also why thresholds could not be checked against days of history (only
   minutes were left) and are deliberately loose. Installed by the same
   `010-setup-fail2ban.sh` (bootstrap + every deploy). Details:
-  `docs/fail2ban.md`.
+  `docs/fail2ban.md`. First deploy put the jump into INPUT (a
+  `chain=DOCKER-USER` banaction argument is overridden by jail.conf's
+  `action_`); fixed by the jail option `chain = DOCKER-USER`.
 
 ## 2026-12-10
 - Egress: one profile per isolated container, one naming rule. `codex`

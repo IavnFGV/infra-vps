@@ -78,12 +78,15 @@ journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd + _COMM=sshd-session
 # backend Docker uses). The port is matched after DNAT, i.e. the container
 # port (nginx listens on 80/443 inside too). Only packets *to* 80/443 match,
 # so replies to the containers' own outgoing connections still pass.
+# `chain` must be a jail option: jail.conf's action_ passes
+# chain="%(chain)s" (default INPUT), which overrides banaction's own argument.
 [nginx-scan]
 enabled = true
 backend = polling
 logpath = ${NGINX_ACCESS_LOG}
 filter = infra-vps-nginx-scan
-banaction = iptables[type=multiport, chain=DOCKER-USER]
+banaction = iptables[type=multiport]
+chain = DOCKER-USER
 port = 80,443
 protocol = tcp
 maxretry = 3
@@ -95,7 +98,8 @@ enabled = true
 backend = polling
 logpath = ${NGINX_ACCESS_LOG}
 filter = infra-vps-nginx-4xx
-banaction = iptables[type=multiport, chain=DOCKER-USER]
+banaction = iptables[type=multiport]
+chain = DOCKER-USER
 port = 80,443
 protocol = tcp
 maxretry = 100

@@ -41,7 +41,8 @@ GitHub Actions.
 - nginx is recreated on every deploy (fresh image), so `docker logs` holds only
   the time since the last deploy; history is in `/var/log/infra-vps-nginx/`.
   Host firewall rules for nginx clients go into `DOCKER-USER` (iptables-nft),
-  not INPUT (`docs/fail2ban.md`).
+  not INPUT (`docs/fail2ban.md`); in fail2ban set `chain = DOCKER-USER` as a
+  jail option, `iptables[chain=...]` is silently overridden to INPUT.
 - `pgrep -f <name>` over `ssh` matches the ssh command line itself.
 - `docker compose` in the repo dir on the server reads
   `COMPOSE_FILE=docker-compose.yml:docker-compose.egress.yml` from `.env`; the
