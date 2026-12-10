@@ -60,12 +60,24 @@ persist_certbot_runtime_ids
 
 echo "Using certbot runtime UID:GID ${CERTBOT_UID}:${CERTBOT_GID}"
 ./scripts/init-edge-network.sh "${EDGE_NETWORK:-edge}"
+./scripts/init-egress-network.sh "${EGRESS_NETWORK:-egress}"
 docker compose config --quiet
 docker compose pull certbot
-docker compose build --pull --build-arg SECURITY_REFRESH="$(date -u +%Y%m%dT%H%M%S)" nginx
+docker compose build --pull --build-arg SECURITY_REFRESH="$(date -u +%Y%m%dT%H%M%S)" nginx egress-proxy
 docker compose run --rm --no-deps --interactive=false nginx nginx -t </dev/null
 docker compose up -d nginx
 ./scripts/check-nginx.sh
+
+docker compose up -d --wait egress-proxy </dev/null
+# Broken isolation fails the deploy; an unreachable allowed domain (exit 2,
+# e.g. OpenAI is down) only warns.
+egress_status=0
+./scripts/check-egress.sh || egress_status=$?
+if (( egress_status == 2 )); then
+  echo "WARNING: egress isolation holds, but the allowed test domain is unreachable."
+elif (( egress_status != 0 )); then
+  exit "${egress_status}"
+fi
 
 # Other stacks (e.g. Dockge ones) may use the same locally built nginx image;
 # recreate them so they run the fresh build too.

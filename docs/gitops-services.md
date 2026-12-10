@@ -106,3 +106,6 @@ networks:
 - Do not edit `nginx/sites/*.conf` manually.
 - Do not store plaintext secrets in Git.
 - Do not register a service before its stack is already reachable on `edge`.
+- A container that runs an agent over untrusted text (Codex, ...) joins only
+  the internal network `egress` and goes out through `egress-proxy`; see
+  `docs/egress-proxy.md` for its contract.

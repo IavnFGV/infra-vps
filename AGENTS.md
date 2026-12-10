@@ -14,7 +14,9 @@ GitHub Actions.
 2. `docs/codex-handoff.md` — scope and constraints (no k8s/Traefik/Ansible...)
 3. `docs/server-layout.md` — paths on the server
 4. `docs/security-updates.md` — updates, security report, auto-fix buttons
-5. `CHANGELOG.md` — what changed and why, newest first
+5. `docs/egress-proxy.md` — internal network `egress` + allowlist proxy
+   for isolated (Codex) containers
+6. `CHANGELOG.md` — what changed and why, newest first
 
 ## Server facts that are easy to get wrong
 - The repo clone on the server is `/workspaces/infra-vps` (some docs say
@@ -35,6 +37,11 @@ GitHub Actions.
   e.g. Dockge). Without either, its findings are routed to "upstream".
 - systemd units run without `HOME`; scripts with `set -u` must not expand it bare.
 - `pgrep -f <name>` over `ssh` matches the ssh command line itself.
+- egress-proxy: any request to tinyproxy (even a healthcheck to itself) is
+  logged, and a host-less one as a deny; the healthcheck reads
+  `/proc/net/tcp` instead so the decision log stays clean. Through the proxy,
+  check the CONNECT code (`curl -w '%{http_connect}'`), not `%{http_code}`:
+  chatgpt.com itself answers 403 (Cloudflare) to curl.
 
 ## Security report / auto-fix map
 - `scheduled-tasks/security-report.sh` (daily 05:15 UTC): Trivy scans the host

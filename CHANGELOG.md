@@ -2,6 +2,20 @@
 
 Newest first. What changed and why; details are in `docs/` and git history.
 
+## 2026-12-10
+- Egress proxy for isolated containers (issue #5): internal Docker network
+  `egress` (`init-egress-network.sh`, deploy refuses a non-internal one) and
+  service `egress-proxy` (tinyproxy, `egress-proxy/image/`) whose only allowed
+  hosts are `config/egress-allowlist.txt` (domain + subdomains; starts with
+  chatgpt.com, openai.com, oaistatic.com, oaiusercontent.com). Decision log
+  on stdout, rotated by Docker. Every deploy runs `check-egress.sh`
+  (allowed 200, other 403, no direct route, no DNS) and fails on broken
+  isolation. The image follows the repo rules (`SECURITY_REFRESH`, compose
+  label, `infra-vps.fix=github-workflow`, Dependabot). Reason: Codex in
+  EnglishBot `heroine-artist` and report-hub `codex-triager` reads untrusted
+  text with the sandbox off; without this an injected command could send
+  `auth.json` anywhere. Contract: `docs/egress-proxy.md`.
+
 ## 2026-12-01
 - Telegram security messages rewritten in plain Russian: verdict line first
   ("what do I need to do"), changes in one line each, one line per component

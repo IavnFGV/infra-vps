@@ -5,6 +5,11 @@ updates:
     directory: /nginx/image
     schedule:
       interval: daily
+  # Alpine base of the egress proxy (egress-proxy/image/Dockerfile)
+  - package-ecosystem: docker
+    directory: /egress-proxy/image
+    schedule:
+      interval: daily
   - package-ecosystem: github-actions
     directory: /
     schedule:

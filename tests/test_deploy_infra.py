@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DeployInfraTests(unittest.TestCase):
-    def run_deploy(self, nginx_test_status=0):
+    def run_deploy(self, nginx_test_status=0, egress_denied_connect="403"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "scripts").mkdir()
@@ -20,6 +20,8 @@ class DeployInfraTests(unittest.TestCase):
             for name in (
                 "006-deploy-infra.sh",
                 "init-edge-network.sh",
+                "init-egress-network.sh",
+                "check-egress.sh",
                 "check-nginx.sh",
             ):
                 shutil.copy2(ROOT / "scripts" / name, root / "scripts" / name)
@@ -28,6 +30,19 @@ class DeployInfraTests(unittest.TestCase):
                 '#!/usr/bin/env bash\n'
                 'printf "%s @%s\\n" "$*" "$PWD" >> "$DOCKER_CALLS"\n'
                 'if [[ "$1" == ps ]]; then printf "c1\\nc2\\nc3\\n"; exit 0; fi\n'
+                'if [[ "$1 $2" == "network inspect" ]]; then\n'
+                '  [[ "$*" == *Internal* ]] && echo true\n'
+                '  exit 0\n'
+                'fi\n'
+                'if [[ "$1" == run ]]; then\n'
+                '  case "$*" in\n'
+                '    *https://api.openai.com/*) printf 200 ;;\n'
+                '    *https://example.com/*) printf "$EGRESS_DENIED_CONNECT"; exit 56 ;;\n'
+                '    *1.1.1.1*) exit 7 ;;\n'
+                '    *http://example.com/*) exit 6 ;;\n'
+                '  esac\n'
+                '  exit 0\n'
+                'fi\n'
                 'if [[ "$1" == inspect ]]; then\n'
                 '  printf "infra-vps-nginx:local\\tinfra-vps\\t/infra\\n"\n'
                 '  printf "infra-vps-nginx:local\\thello-test\\t%s\\n" "$STACK_DIR"\n'
@@ -46,6 +61,7 @@ class DeployInfraTests(unittest.TestCase):
                 "DOCKER_CALLS": str(root / "docker-calls"),
                 "STACK_DIR": str(stack_dir),
                 "NGINX_TEST_STATUS": str(nginx_test_status),
+                "EGRESS_DENIED_CONNECT": egress_denied_connect,
                 "CERTBOT_UID": "1000",
                 "CERTBOT_GID": "1000",
             }
@@ -69,13 +85,28 @@ class DeployInfraTests(unittest.TestCase):
         self.assertIn("--interactive=false", calls)
         self.assertLess(calls.index("compose run"), calls.index("compose up"))
 
+    def test_deploys_egress_proxy_and_checks_isolation(self):
+        result, calls = self.run_deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("network inspect --format {{.Internal}} egress", calls)
+        self.assertRegex(calls, r"compose build --pull --build-arg SECURITY_REFRESH=\d{8}T\d{6} nginx egress-proxy")
+        self.assertIn("compose up -d --wait egress-proxy", calls)
+        self.assertLess(calls.index("compose up -d --wait egress-proxy"), calls.index("run --rm --network egress"))
+        self.assertIn("Egress isolation OK.", result.stdout)
+
+    def test_broken_egress_isolation_fails_deploy(self):
+        result, calls = self.run_deploy(egress_denied_connect="200")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAIL denied", result.stdout)
+        self.assertNotIn("CI_DONE", result.stdout)
+
     def test_recreates_other_stacks_using_the_nginx_image(self):
         result, calls = self.run_deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
-        recreated = [line for line in calls.splitlines() if line.startswith("compose up -d --wait")]
+        recreated = [line for line in calls.splitlines() if line.startswith("compose up -d --wait @")]
         self.assertEqual(len(recreated), 1, calls)
         self.assertTrue(recreated[0].endswith("/hello-test"), recreated)
-        self.assertLess(calls.index("compose up -d nginx"), calls.index("compose up -d --wait"))
+        self.assertLess(calls.index("compose up -d nginx"), calls.index("compose up -d --wait @"))
 
     def test_invalid_nginx_config_prevents_recreation(self):
         result, calls = self.run_deploy(nginx_test_status=1)

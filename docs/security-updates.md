@@ -156,6 +156,9 @@ services:
       # or: infra-vps.fix: compose-pull       # pull + up -d (third-party image)
 ```
 
+Our own components with this label: `nginx`, `egress-proxy`
+(`docker-compose.yml`) and Dockge.
+
 For `github-workflow` the workflow must have `workflow_dispatch` and must
 not be stopped by the build cache: pass a per-build `SECURITY_REFRESH`
 build arg before the `apt-get upgrade` layer (see TtsService). The token

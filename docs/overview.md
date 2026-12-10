@@ -20,6 +20,8 @@ Keep one VPS setup simple and boring:
 - `registry/services/*.env`
 - generated virtual hosts in `nginx/sites/`
 - the shared Docker network `edge`
+- the internal network `egress` and its allowlist proxy `egress-proxy`
+  for isolated containers (`docs/egress-proxy.md`)
 - host bootstrap and WireGuard scripts
 - the standard secret static route `/static/<secret>/...` for every service
 

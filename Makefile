@@ -23,6 +23,10 @@ reload:
 
 init-network:
 	./scripts/init-edge-network.sh
+	./scripts/init-egress-network.sh
+
+check-egress:
+	./scripts/check-egress.sh
 
 deploy:
 	./scripts/deploy-infra.sh

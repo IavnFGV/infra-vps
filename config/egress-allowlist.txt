@@ -1,0 +1,9 @@
+# Hosts reachable through egress-proxy from the `egress` network.
+# One domain per line; it also allows all its subdomains.
+# Contract and how to add a domain: docs/egress-proxy.md (PR to this file).
+
+# Codex CLI with ChatGPT login (codex-cli 0.174.0 uses chatgpt.com, ab.chatgpt.com)
+chatgpt.com
+openai.com
+oaistatic.com
+oaiusercontent.com

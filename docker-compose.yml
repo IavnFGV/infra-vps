@@ -36,7 +36,42 @@ services:
     entrypoint: /bin/sh
     command: -c "sleep infinity"
 
+  # The only way out of the internal network `egress`: allowlisted domains
+  # (config/egress-allowlist.txt), everything else 403. docs/egress-proxy.md
+  egress-proxy:
+    build:
+      context: ./egress-proxy/image
+    image: infra-vps-egress-proxy:local
+    restart: unless-stopped
+    labels:
+      # security report auto-fix: rebuild = the infra deploy workflow
+      infra-vps.fix: github-workflow
+      infra-vps.fix.repo: IavnFGV/infra-vps
+      infra-vps.fix.workflow: deploy.yml
+    volumes:
+      - ./config/egress-allowlist.txt:/etc/egress-proxy/allowlist.txt:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Allow/deny decisions go to stdout; Docker keeps 5 x 10 MB.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      egress:
+        aliases:
+          - egress-proxy
+      # internet side; isolated workers are never attached here
+      default: {}
+
 networks:
   edge:
     external: true
     name: ${EDGE_NETWORK:-edge}
+  egress:
+    external: true
+    name: ${EGRESS_NETWORK:-egress}
