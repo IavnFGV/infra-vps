@@ -18,7 +18,8 @@ GitHub Actions.
 5. `docs/egress-proxy.md` — egress profiles (`config/egress.yml`): an internal
    network + allowlist proxy per profile for isolated (agent) containers
 6. `docs/fail2ban.md` — SSH and nginx bans (`010-setup-fail2ban.sh`)
-7. `CHANGELOG.md` — what changed and why, newest first
+7. `docs/docker-ro.md` — read-only Docker API proxy for the server agent
+8. `CHANGELOG.md` — what changed and why, newest first
 
 ## Server facts that are easy to get wrong
 - The repo clone on the server is `/workspaces/infra-vps` (some docs say
@@ -62,6 +63,13 @@ GitHub Actions.
   `/proc/net/tcp` instead so the decision log stays clean. Through the proxy,
   check the CONNECT code (`curl -w '%{http_connect}'`), not `%{http_code}`:
   chatgpt.com itself answers 403 (Cloudflare) to curl.
+
+- docker-ro: a read-only bind mount of `docker.sock` does not make it
+  read-only (`connect()` is not a write); only the allowlist in
+  `docker-ro/image/docker-ro.py` protects. The docker CLI honours
+  `HTTP_PROXY` for `tcp://` hosts: a client with the egress proxy env needs
+  `docker-ro` in `NO_PROXY`. Probe `HEAD` with `curl -I`, not `-X HEAD`
+  (curl then waits for a body).
 
 ## Security report / auto-fix map
 - `scheduled-tasks/security-report.sh` (daily 05:15 UTC): Trivy scans the host

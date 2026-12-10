@@ -148,6 +148,10 @@ Rules:
 | `report-hub-codex` | `codex-triager` | report-hub |
 | `ops-agent` | `agent` (server agent; since 2026-12-11) | ops-agent (private) |
 
+`egress-ops-agent` also holds `docker-ro` (read-only Docker API for the agent,
+`tcp://docker-ro:2375`, see `docs/docker-ro.md`). It has no other network, so
+it adds no way out; `check-egress.sh` keeps probing that network as before.
+
 ops-agent checks its own isolation on every deploy (`deploy/verify.sh`:
 `docker inspect` -> only `egress-ops-agent`, read-only, no root, no
 docker.sock; from inside: `1.1.1.1:443` unreachable, no outside DNS).

@@ -48,6 +48,8 @@ Suggested layout on the VPS:
 - `egress-<profile>` (internal, one per profile = service of
   `config/egress.yml`, created by the infra deploy) are for isolated workers;
   their only way out is their profile's proxy (`docs/egress-proxy.md`).
+  `egress-ops-agent` also has `docker-ro` (read-only Docker API for the agent,
+  `tcp://docker-ro:2375`, `docs/docker-ro.md`).
 - Keep Google Drive sync as a local-folder push workflow, not a live mount.
 - Every service may place secret static files under
   `/srv/service-static/<service-name>/`.

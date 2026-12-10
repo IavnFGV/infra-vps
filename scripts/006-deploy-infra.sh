@@ -65,8 +65,21 @@ generate_egress_compose() {
   set_env_value "COMPOSE_FILE" "docker-compose.yml:${EGRESS_COMPOSE_FILE}"
 }
 
+# docker-ro (read-only Docker API, docs/docker-ro.md) runs as nobody plus the
+# group that owns docker.sock; its gid differs per host.
+persist_docker_gid() {
+  local gid="${DOCKER_GID:-$(stat -c %g /var/run/docker.sock 2>/dev/null || true)}"
+  if [[ -z "${gid}" ]]; then
+    echo "Cannot determine the group of /var/run/docker.sock (set DOCKER_GID)." >&2
+    exit 1
+  fi
+  ensure_env_file
+  set_env_value "DOCKER_GID" "${gid}"
+}
+
 resolve_certbot_runtime_ids
 persist_certbot_runtime_ids
+persist_docker_gid
 
 echo "Using certbot runtime UID:GID ${CERTBOT_UID}:${CERTBOT_GID}"
 ./scripts/init-edge-network.sh "${EDGE_NETWORK:-edge}"
@@ -82,7 +95,7 @@ done < <(python3 ./scripts/egress-profiles.py list)
 docker compose config --quiet
 docker compose pull certbot
 # All egress proxies share one image: building one service builds it for all.
-docker compose build --pull --build-arg SECURITY_REFRESH="$(date -u +%Y%m%dT%H%M%S)" nginx "${egress_services[0]}"
+docker compose build --pull --build-arg SECURITY_REFRESH="$(date -u +%Y%m%dT%H%M%S)" nginx "${egress_services[0]}" docker-ro
 docker compose run --rm --no-deps --interactive=false nginx nginx -t </dev/null
 docker compose up -d nginx
 ./scripts/check-nginx.sh
@@ -98,6 +111,11 @@ if (( egress_status == 2 )); then
 elif (( egress_status != 0 )); then
   exit "${egress_status}"
 fi
+
+# Read-only Docker API on the agent's network (needs the egress network and
+# the egress image for its probes). A write that gets through fails the deploy.
+docker compose up -d --wait docker-ro </dev/null
+./scripts/check-docker-ro.sh
 
 # Other stacks (e.g. Dockge ones) may use the same locally built nginx image;
 # recreate them so they run the fresh build too.

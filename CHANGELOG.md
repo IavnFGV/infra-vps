@@ -3,6 +3,19 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 ## 2026-12-11
+- Read-only Docker API for the server agent (issue #7): service `docker-ro`
+  (own stdlib Python proxy, `docker-ro/image/`) holds `docker.sock` and is
+  only on `egress-ops-agent` (no default network, no ports), address
+  `tcp://docker-ro:2375`. Passes only GET of ping/version/info, containers
+  list/inspect/logs, events, images list/inspect; inspect `Env` values are
+  redacted; methods other than GET/HEAD, bodies, Upgrade, unknown query keys
+  and odd paths get 403. Chosen over tecnativa/docker-socket-proxy because
+  its per-section GET opens `archive`/`export` (files of any container),
+  `attach/ws` and other services' secrets in inspect. `006-deploy-infra.sh`
+  writes `DOCKER_GID` to `.env`, builds it with `SECURITY_REFRESH`, starts it
+  and runs `scripts/check-docker-ro.sh` (reads 200, 23 forbidden requests
+  403, not resolvable from `edge`; failure fails the deploy). Dependabot for
+  its Alpine base. Docs: `docs/docker-ro.md`.
 - Server agent repo IavnFGV/ops-agent (issue #9, private): skeleton stack
   `/opt/dockge/stacks/ops-agent`, deployed by its own CI like report-hub but
   cloned with a read-only deploy key. Container `agent` on `egress-ops-agent`

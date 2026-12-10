@@ -38,6 +38,45 @@ services:
     entrypoint: /bin/sh
     command: -c "sleep infinity"
 
+  # Read-only Docker API for the server agent (docs/docker-ro.md). Holds
+  # docker.sock, so it lives here and not in the agent's repo. Only on the
+  # agent's internal network (no default network: no internet, no ports);
+  # agents reach it as tcp://docker-ro:2375.
+  docker-ro:
+    build:
+      context: ./docker-ro/image
+    image: infra-vps-docker-ro:local
+    restart: unless-stopped
+    labels:
+      # security report auto-fix: rebuild = the infra deploy workflow
+      infra-vps.fix: github-workflow
+      infra-vps.fix.repo: IavnFGV/infra-vps
+      infra-vps.fix.workflow: deploy.yml
+    # nobody + the group of /var/run/docker.sock (006-deploy-infra.sh -> .env)
+    group_add:
+      - "${DOCKER_GID:-983}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 128m
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: true
+        bind: {create_host_path: false}
+    # allow/deny decisions go to stdout; Docker keeps 5 x 10 MB
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      docker-ro:
+        aliases:
+          - docker-ro
+
   # egress-proxy-* services (one per profile of config/egress.yml) are in
   # docker-compose.egress.yml, generated on deploy; .env COMPOSE_FILE adds it.
   # See docs/egress-proxy.md.
@@ -46,3 +85,8 @@ networks:
   edge:
     external: true
     name: ${EDGE_NETWORK:-edge}
+  # The agent's egress network (profile ops-agent in config/egress.yml),
+  # created by 006-deploy-infra.sh before compose runs.
+  docker-ro:
+    external: true
+    name: ${DOCKER_RO_NETWORK:-egress-ops-agent}

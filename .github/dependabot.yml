@@ -10,6 +10,11 @@ updates:
     directory: /egress-proxy/image
     schedule:
       interval: daily
+  # Alpine base of the read-only Docker API proxy (docker-ro/image/Dockerfile)
+  - package-ecosystem: docker
+    directory: /docker-ro/image
+    schedule:
+      interval: daily
   - package-ecosystem: github-actions
     directory: /
     schedule:
