@@ -16,7 +16,9 @@ class DeployInfraTests(unittest.TestCase):
             (root / "scripts").mkdir()
             (root / "config").mkdir()
             (root / "bin").mkdir()
-            shutil.copy2(ROOT / "config" / "egress.yml", root / "config" / "egress.yml")
+            # Fixed profiles, so the test does not follow the real config/egress.yml.
+            (root / "config" / "egress.yml").write_text(
+                "codex:\n  - chatgpt.com\nops-agent:\n  - openrouter.ai\n")
             stack_dir = root / "hello-test"
             stack_dir.mkdir()
             for name in (
