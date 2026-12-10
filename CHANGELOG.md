@@ -2,6 +2,22 @@
 
 Newest first. What changed and why; details are in `docs/` and git history.
 
+## 2026-12-11
+- fail2ban for nginx (issue #12): jails `nginx-scan` (3 scanner-path requests
+  such as `/.env`, `/.git/`, `*.php`, `/boaform` answered 4xx in 1 h -> 1 day)
+  and `nginx-4xx` (100 x 400/403/404/405/444 in 10 min -> 1 h; ACME,
+  favicon, robots, 401, 429 not counted). Bans go into iptables chain
+  `DOCKER-USER` (tcp 80,443): published container ports are forwarded, INPUT
+  never sees them. Never banned, added for all jails: Docker networks
+  (IPv6 clients appear as the bridge gateway), the server's own addresses,
+  Telegram webhook ranges. nginx now writes a second access log to
+  `/var/log/infra-vps-nginx/access.log` (logrotate, 14 days): the `docker
+  logs` copy is lost on every deploy because nginx is recreated, which is
+  also why thresholds could not be checked against days of history (only
+  minutes were left) and are deliberately loose. Installed by the same
+  `010-setup-fail2ban.sh` (bootstrap + every deploy). Details:
+  `docs/fail2ban.md`.
+
 ## 2026-12-10
 - Egress: one profile per isolated container, one naming rule. `codex`
   (shared by EnglishBot heroine-artist and report-hub codex-triager on network

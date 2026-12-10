@@ -63,7 +63,7 @@ sudo bash /opt/infra-vps/scripts/003-create-master-key.sh
 8. Installs Dockge in the canonical host location.
 9. Enables automatic security updates and the security report.
 10. Starts the Telegram auto-fix bot.
-11. Enables fail2ban for SSH (`docs/fail2ban.md`).
+11. Enables fail2ban for SSH and nginx (`docs/fail2ban.md`).
 
 ## What comes next
 

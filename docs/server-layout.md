@@ -12,6 +12,7 @@ Suggested layout on the VPS:
 /srv/drive-sync
 /opt/infra-secrets
 /etc/wireguard
+/var/log/infra-vps-nginx
 ```
 
 ## Ownership
@@ -26,6 +27,8 @@ Suggested layout on the VPS:
 - `/srv/drive-sync/...` - push-only sync root for Google Drive exports and convenience copies
 - `/opt/infra-secrets/master.key` - registry encryption key
 - `/etc/wireguard` - host WireGuard state
+- `/var/log/infra-vps-nginx/access.log` - copy of the nginx access log that survives
+  container recreation (14 days, logrotate); read by fail2ban (`docs/fail2ban.md`)
 
 ## Notes
 

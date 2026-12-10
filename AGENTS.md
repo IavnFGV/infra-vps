@@ -16,7 +16,7 @@ GitHub Actions.
 4. `docs/security-updates.md` — updates, security report, auto-fix buttons
 5. `docs/egress-proxy.md` — egress profiles (`config/egress.yml`): an internal
    network + allowlist proxy per profile for isolated (agent) containers
-6. `docs/fail2ban.md` — SSH bans (`010-setup-fail2ban.sh`)
+6. `docs/fail2ban.md` — SSH and nginx bans (`010-setup-fail2ban.sh`)
 7. `CHANGELOG.md` — what changed and why, newest first
 
 ## Server facts that are easy to get wrong
@@ -38,6 +38,10 @@ GitHub Actions.
   (compose builds) or `infra-vps.local-build` (images built with `docker build`,
   e.g. Dockge). Without either, its findings are routed to "upstream".
 - systemd units run without `HOME`; scripts with `set -u` must not expand it bare.
+- nginx is recreated on every deploy (fresh image), so `docker logs` holds only
+  the time since the last deploy; history is in `/var/log/infra-vps-nginx/`.
+  Host firewall rules for nginx clients go into `DOCKER-USER` (iptables-nft),
+  not INPUT (`docs/fail2ban.md`).
 - `pgrep -f <name>` over `ssh` matches the ssh command line itself.
 - `docker compose` in the repo dir on the server reads
   `COMPOSE_FILE=docker-compose.yml:docker-compose.egress.yml` from `.env`; the
