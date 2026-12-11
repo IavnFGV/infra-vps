@@ -318,6 +318,74 @@ class SecurityReportEdgeCaseTests(SecurityReportTests):
         self.assertIn("• infra-vps/nginx: 1", sent)  # images are not filtered
 
 
+class SecurityReportAgentRouteTests(unittest.TestCase):
+    """SECURITY_REPORT_TO_AGENT (infra-vps#11): off = Telegram as before."""
+
+    setUp = SecurityReportTests.setUp
+    tearDown = SecurityReportTests.tearDown
+    run_report = SecurityReportTests.run_report
+
+    def feed(self) -> Path:
+        feed = self.root / "agent-feed"
+        feed.mkdir(exist_ok=True)
+        self.env["AGENT_FEED_DIR"] = str(feed)
+        self.env["SCAN_HOST"] = "false"
+        return feed
+
+    def test_flag_off_sends_to_telegram_and_writes_no_handoff(self):
+        feed = self.feed()
+        self.env.pop("SECURITY_REPORT_TO_AGENT", None)
+        result, sent = self.run_report()
+        self.assertTrue(sent.startswith("🛡 Безопасность сервера · "))
+        self.assertTrue((self.root / "notify-out.markup").is_file())  # buttons as before
+        self.assertFalse((feed / "security-report.json").exists())
+        self.assertNotIn("ops-agent", result.stdout)
+        (self.root / "notify.env").write_text("SECURITY_REPORT_TO_AGENT=off\n")
+        (self.root / "reports" / "state.json").unlink()
+        _, sent = self.run_report()
+        self.assertTrue(sent.startswith("🛡 Безопасность сервера · "))
+        self.assertFalse((feed / "security-report.json").exists())
+
+    def test_flag_on_hands_the_report_to_the_agent(self):
+        feed = self.feed()
+        (self.root / "notify.env").write_text("SECURITY_REPORT_TO_AGENT=on\n")
+        result, sent = self.run_report()
+        self.assertEqual(sent, "")
+        self.assertIn("Handed to the ops-agent", result.stdout)
+        handoff = json.loads((feed / "security-report.json").read_text())
+        self.assertTrue(handoff["message"].startswith("🛡 Безопасность сервера · "))
+        self.assertEqual(handoff["report"], "/host/var/log/infra-vps-security/latest.txt")
+        fixes = {f["label"]: f for f in handoff["fixes"]}
+        self.assertEqual(fixes["bot/app"]["command"], ["infra-vps-security-fix", "run", fixes["bot/app"]["id"]])
+        # blocked (no GITHUB_FIX_TOKEN): only in the message, no command to request
+        self.assertNotIn("tts-service/tts", fixes)
+        self.assertIn("нужен GITHUB_FIX_TOKEN", handoff["message"])
+        # nothing new next time: no new hand-off id, nothing to Telegram
+        first = handoff["id"]
+        result, sent = self.run_report()
+        self.assertEqual(sent, "")
+        self.assertIn("Nothing new", result.stdout)
+        self.assertEqual(json.loads((feed / "security-report.json").read_text())["id"], first)
+
+    def test_flag_on_rescan_after_a_button_still_answers_in_telegram(self):
+        feed = self.feed()
+        self.env["SECURITY_REPORT_TO_AGENT"] = "on"
+        self.run_report()
+        (feed / "security-report.json").unlink()
+        self.env["STATUS_TITLE"] = "📋 После исправления"
+        _, sent = self.run_report()
+        self.assertTrue(sent.startswith("📋 После исправления · "))
+        self.assertFalse((feed / "security-report.json").exists())
+
+    def test_flag_on_without_feed_dir_falls_back_to_telegram(self):
+        self.feed()
+        self.env["AGENT_FEED_DIR"] = str(self.root / "missing")
+        self.env["SECURITY_REPORT_TO_AGENT"] = "on"
+        result, sent = self.run_report()
+        self.assertTrue(sent.startswith("🛡 Безопасность сервера · "))
+        self.assertIn("hand-off to the ops-agent failed", result.stdout)
+
+
 class NotifyTelegramTests(unittest.TestCase):
     def test_unconfigured_prints_message_and_succeeds(self):
         with tempfile.TemporaryDirectory() as directory:

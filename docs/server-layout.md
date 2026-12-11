@@ -52,6 +52,11 @@ Suggested layout on the VPS:
 - `/var/lib/infra-vps/agent-requests/results` - `root:10001` 0750, results (read-only in the agent)
 - `/var/lib/infra-vps/agent-executor/state.json` - root only: pending approvals
 - `/etc/infra-vps/agent-allow.json` - root 0600: allow rules ("Always" presses)
+- `/var/lib/infra-vps/agent-feed/` - root 0755, read-only in the agent as
+  `/host/agent-feed`: `host.json`, `github.json` (task `agent-feed`, every 15 min),
+  `security-report.json` (only with `SECURITY_REPORT_TO_AGENT=on`); docs/ops-agent.md
+- `/usr/local/sbin/infra-vps-security-fix` - link to `scripts/security-fix-bot.py`
+  (`run <id>` = a report fix as an agent request)
 
 ## Notes
 

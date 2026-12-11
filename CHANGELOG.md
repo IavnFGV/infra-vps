@@ -3,6 +3,19 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 ## 2026-12-11
+- Server agent as the single notification point, infra side (issue #11):
+  scheduled task `agent-feed` (every 15 min, `scripts/agent-feed.py`) writes
+  `/var/lib/infra-vps/agent-feed/{host.json,github.json}` for the ops-agent
+  (read-only mount): listeners, login users + key fingerprints (no comments),
+  certificate expiry, failed units, disk/memory; workflow runs and PRs of the
+  five service repos over 48 h, read with `GITHUB_FIX_TOKEN` on the host (the
+  agent's egress stays model-only). Security report: new flag
+  `SECURITY_REPORT_TO_AGENT` (**default off** = unchanged Telegram message
+  with buttons); on = the message goes to `agent-feed/security-report.json`
+  with each ready fix's command `infra-vps-security-fix run <id>` (a link to
+  `security-fix-bot.py` installed by 009) for the agent's root requests; the
+  button rescan and a failed hand-off still go to Telegram. Template for a
+  service's agent instructions: `docs/ops-agent.md`.
 - Egress for the server agent v1 (issue #10): profile `ops-agent` gains
   `chatgpt.com` and `auth.openai.com` (brain `codex:<model>` on the ChatGPT
   subscription: Codex endpoint, token refresh, device login; not the whole

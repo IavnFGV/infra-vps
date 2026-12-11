@@ -17,6 +17,13 @@ set -euo pipefail
 #   /var/lib/infra-vps/agent-executor          root 0700 (pending approvals; never mounted)
 #   /etc/infra-vps/agent-allow.json            root 0600 (rules; written by the bot)
 #
+# And for infra-vps#11 (docs/ops-agent.md):
+#   /var/lib/infra-vps/agent-feed   root 0755, read-only in the agent as
+#       /host/agent-feed: host facts + GitHub events (scheduled-tasks/agent-feed.sh)
+#       and, with SECURITY_REPORT_TO_AGENT=on, the daily security report hand-off
+#   /usr/local/sbin/infra-vps-security-fix -> scripts/security-fix-bot.py: the
+#       command a report fix runs as an agent request (`infra-vps-security-fix run <id>`)
+#
 # Options (environment):
 #   ENABLE_FIX_BOT=true   false = stop and disable the service
 
@@ -65,6 +72,8 @@ install -d -m 0755 "$(dirname "${STAMP_FILE}")"
 install -d -m 0755 -o root -g root "${REQUESTS_DIR}" /etc/infra-vps
 install -d -m 0750 -o root -g "${AGENT_UID}" "${REQUESTS_DIR}/results"
 install -d -m 0700 -o root -g root /var/lib/infra-vps/agent-executor
+install -d -m 0755 -o root -g root /var/lib/infra-vps/agent-feed
+ln -sfn "${REPO_ROOT}/scripts/security-fix-bot.py" /usr/local/sbin/infra-vps-security-fix
 mount_unit="$(systemd-escape -p --suffix=mount "${INBOX}")"
 mount_file="/etc/systemd/system/${mount_unit}"
 mount_text="$(cat <<UNIT

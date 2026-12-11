@@ -187,9 +187,33 @@ find "${REPORT_DIR}" -maxdepth 1 -name '20*.txt' -mtime "+${KEEP_REPORTS_DAYS}" 
 
 cat "${report}"
 
-if [[ -s "${message}" ]]; then
+# Route (infra-vps#11, docs/ops-agent.md): SECURITY_REPORT_TO_AGENT=on (notify
+# config or environment; default off) hands the daily message to the ops-agent
+# (scripts/security-report-handoff.py) instead of Telegram. The rescan after a
+# button (STATUS_TITLE) always answers directly. A failed hand-off falls back
+# to Telegram, so a report is never lost.
+to_agent="${SECURITY_REPORT_TO_AGENT:-}"
+if [[ -z "${to_agent}" ]]; then
+  for config_file in "${fix_config_files[@]}"; do
+    if [[ -r "${config_file}" ]]; then
+      value="$(sed -n 's/^SECURITY_REPORT_TO_AGENT=//p' "${config_file}" | tail -n 1 | tr -d "\"'")"
+      if [[ -n "${value}" ]]; then to_agent="${value}"; fi
+    fi
+  done
+fi
+AGENT_FEED_DIR="${AGENT_FEED_DIR:-/var/lib/infra-vps/agent-feed}"
+HANDOFF="${HANDOFF:-${REPO_ROOT}/scripts/security-report-handoff.py}"
+
+if [[ ! -s "${message}" ]]; then
+  log "Nothing new; no notification"
+elif [[ "${to_agent}" == "on" && -z "${STATUS_TITLE:-}" ]] \
+  && python3 -I "${HANDOFF}" --message "${message}" --fixes "${REPORT_DIR}/fixes.json" \
+       --out "${AGENT_FEED_DIR}/security-report.json"; then
+  log "Handed to the ops-agent (SECURITY_REPORT_TO_AGENT=on); no direct Telegram message"
+else
+  if [[ "${to_agent}" == "on" && -z "${STATUS_TITLE:-}" ]]; then
+    log "WARNING: hand-off to the ops-agent failed; sending to Telegram as before"
+  fi
   log "Sending notification"
   NOTIFY_REPLY_MARKUP_FILE="${markup}" "${NOTIFY_BIN}" < "${message}" || log "WARNING: notification failed"
-else
-  log "Nothing new; no notification"
 fi

@@ -139,6 +139,17 @@ What is offered:
 `🛠 deps/Dockerfile change` findings never get a button: they need a
 dependency bump (Dependabot) or a Dockerfile edit.
 
+### Through the server agent instead (`SECURITY_REPORT_TO_AGENT`, default off)
+
+Issue #11: with `SECURITY_REPORT_TO_AGENT=on` in the notify config the daily
+message is not sent to Telegram but handed to the ops-agent
+(`/var/lib/infra-vps/agent-feed/security-report.json`, written by
+`scripts/security-report-handoff.py`); the agent decides what to tell the
+author and turns fixes into root requests
+(`infra-vps-security-fix run <id>`, buttons of the executor). The rescan
+after a button still goes to Telegram; a failed hand-off falls back to
+Telegram. Off = exactly the behaviour above. Details: `docs/ops-agent.md`.
+
 ### Adding a service or component
 
 Scanning needs nothing: every running container is scanned. For a fix

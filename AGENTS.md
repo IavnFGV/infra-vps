@@ -90,6 +90,11 @@ GitHub Actions.
 - A component opts in with compose labels `infra-vps.fix=...` (see
   `docs/security-updates.md`). New fix type = executor in `EXECUTORS` +
   rule in `FIX_ACTIONS`/`plan_fixes`.
+- `SECURITY_REPORT_TO_AGENT=on` (notify config, default off) hands the daily
+  message to the ops-agent (`scripts/security-report-handoff.py`) instead of
+  Telegram; the button rescan (`STATUS_TITLE`) and a failed hand-off still go
+  to Telegram. Only *ready* proposals are in `fixes.json` (blocked ones exist
+  only as text in the message).
 - Agent requests (`scripts/agent_executor.py`, loaded by the bot; buttons
   `areq:*`): the agent writes only the tmpfs inbox; rules, pending approvals
   and results are root-written. Never mount rules/state into the agent, never
