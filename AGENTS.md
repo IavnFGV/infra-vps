@@ -58,7 +58,7 @@ GitHub Actions.
   the ED25519 one fails with "host key fingerprint mismatch".
 - `/etc/infra-vps/notify.env` is an optional server-local override of
   `config/notify.env` (it may not exist yet; `tee -a` creates it). On vps1 it
-  holds `AGENT_REQUESTS=on` since 2026-12-11.
+  holds `AGENT_REQUESTS=on` and `SECURITY_REPORT_TO_AGENT=on` since 2026-12-11.
 - Private service repos (ops-agent) are cloned on the server with a read-only
   deploy key (`~deploy/.ssh/<repo>-deploy`), not anonymously.
 - `docker compose` in the repo dir on the server reads

@@ -6,8 +6,10 @@ Newest first. What changed and why; details are in `docs/` and git history.
 ## 2026-12-11 — ops-agent включён на сервере
 - ops-agent: свой CI-ключ у deploy, мозг `codex:auto` + бесплатные OpenRouter, бот-посредник
   (подробности в CHANGELOG ops-agent). `GITHUB_FIX_TOKEN` получил Pull requests: Read-only.
-- На сервере `AGENT_REQUESTS=on` (`/etc/infra-vps/notify.env`); заявка «Один раз» проверена вживую.
-  `SECURITY_REPORT_TO_AGENT` пока выключен.
+- На сервере в `/etc/infra-vps/notify.env`: `AGENT_REQUESTS=on` (заявка «Один раз» проверена вживую) и
+  `SECURITY_REPORT_TO_AGENT=on` (проверено передачей сегодняшнего отчёта: агент разобрал его и сам подал
+  заявку `infra-vps-security-fix run <id>` на пересборку tts-service). Выключить = удалить строку.
+- Mini App с панелью сервера (только просмотр) — #13, на обсуждение.
 - AGENTS.md: ECDSA-отпечаток для drone-ssh; `/etc/infra-vps/notify.env` — необязательный override.
 ## 2026-12-11
 - Server agent as the single notification point, infra side (issue #11):
