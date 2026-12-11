@@ -65,6 +65,9 @@ GitHub Actions.
   `/proc/net/tcp` instead so the decision log stays clean. Through the proxy,
   check the CONNECT code (`curl -w '%{http_connect}'`), not `%{http_code}`:
   chatgpt.com itself answers 403 (Cloudflare) to curl.
+- `api.telegram.org` is allowed only in egress profile `ops-agent-relay`
+  (ops-agent's relay container, which holds the bot token); never add it to a
+  profile of anything that runs an agent (test_egress_proxy pins this).
 
 - docker-ro: a read-only bind mount of `docker.sock` does not make it
   read-only (`connect()` is not a write); only the allowlist in
