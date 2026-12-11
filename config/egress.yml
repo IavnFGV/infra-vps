@@ -22,7 +22,17 @@ report-hub-codex:
   - oaistatic.com
   - oaiusercontent.com
 
-# Server agent (ops-agent): LLM through OpenRouter. Not api.telegram.org:
+# Server agent (ops-agent `agent`): LLM through OpenRouter, or the ChatGPT
+# subscription (brain `codex:<model>`: API chatgpt.com/backend-api/codex,
+# token refresh and device login auth.openai.com). Not api.telegram.org:
 # a tricked agent could send secrets to an attacker's bot.
 ops-agent:
   - openrouter.ai
+  - chatgpt.com
+  - auth.openai.com
+
+# ops-agent `relay`: the Telegram relay of the server agent, holds the bot
+# token and sends only to the author (IavnFGV/ops-agent opsagent/relay.py).
+# The agent itself is never attached here.
+ops-agent-relay:
+  - api.telegram.org

@@ -3,6 +3,14 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 ## 2026-12-11
+- Egress for the server agent v1 (issue #10): profile `ops-agent` gains
+  `chatgpt.com` and `auth.openai.com` (brain `codex:<model>` on the ChatGPT
+  subscription: Codex endpoint, token refresh, device login; not the whole
+  `openai.com`, not the upload domains). New profile `ops-agent-relay`
+  (`api.telegram.org` only) for ops-agent's `relay` container, which holds the
+  agent's bot token and sends only to the author; the agent talks to it through
+  a shared volume, never joins that network. The test now pins: Telegram only
+  in `ops-agent-relay`, and that profile has nothing else.
 - Executor of the server agent's root requests (issue #8), inside the
   security-fix bot (`scripts/agent_executor.py`), **off by default**
   (`AGENT_REQUESTS=on` in the notify config). The agent writes

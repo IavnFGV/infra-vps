@@ -40,7 +40,10 @@ Suggested layout on the VPS:
   `/run/log/journal`, `/var/log/infra-vps-nginx`, `/var/log/infra-vps-security`,
   `/var/log/fail2ban.log` (as `/host/<path>` inside); request results
   read-only and the request inbox read-write (`/host/agent-requests/...`,
-  the agent's only writable mount).
+  the agent's only writable host mount). Named volumes `ops-agent_state`
+  (SQLite, Codex login at `/state/codex`), `ops-agent_relay` (text files
+  agent <-> relay), `ops-agent_relay-state`. Second container `relay`
+  (Telegram relay, bot token) only on `egress-ops-agent-relay`.
 
 ## Agent requests (docs/agent-requests.md)
 

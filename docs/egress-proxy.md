@@ -147,6 +147,15 @@ Rules:
 | `englishbot-artist` | `heroine-artist` | EnglishBot-with-agents |
 | `report-hub-codex` | `codex-triager` | report-hub |
 | `ops-agent` | `agent` (server agent; since 2026-12-11) | ops-agent (private) |
+| `ops-agent-relay` | `relay` (Telegram relay of the server agent; since 2026-12-11) | ops-agent (private) |
+
+Profile `ops-agent` = `openrouter.ai` + `chatgpt.com` + `auth.openai.com`
+(brain `codex:<model>`: Codex endpoint and token refresh/device login; not
+`openai.com` as a whole, not the upload domains). `api.telegram.org` is in
+its own profile `ops-agent-relay`, used only by ops-agent's `relay`
+container: it holds the bot token and sends only to the author; the agent
+hands it plain text through a shared volume, never over a network, so a
+tricked agent still cannot reach any bot API (ops-agent `opsagent/relay.py`).
 
 `egress-ops-agent` also holds `docker-ro` (read-only Docker API for the agent,
 `tcp://docker-ro:2375`, see `docs/docker-ro.md`). It has no other network, so
