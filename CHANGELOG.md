@@ -2,6 +2,13 @@
 
 Newest first. What changed and why; details are in `docs/` and git history.
 
+
+## 2026-12-11 — ops-agent включён на сервере
+- ops-agent: свой CI-ключ у deploy, мозг `codex:auto` + бесплатные OpenRouter, бот-посредник
+  (подробности в CHANGELOG ops-agent). `GITHUB_FIX_TOKEN` получил Pull requests: Read-only.
+- На сервере `AGENT_REQUESTS=on` (`/etc/infra-vps/notify.env`); заявка «Один раз» проверена вживую.
+  `SECURITY_REPORT_TO_AGENT` пока выключен.
+- AGENTS.md: ECDSA-отпечаток для drone-ssh; `/etc/infra-vps/notify.env` — необязательный override.
 ## 2026-12-11
 - Server agent as the single notification point, infra side (issue #11):
   scheduled task `agent-feed` (every 15 min, `scripts/agent-feed.py`) writes

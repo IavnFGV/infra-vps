@@ -53,6 +53,12 @@ GitHub Actions.
   `/var/log/fail2ban.log`, so `010-setup-fail2ban.sh` switches it to
   `copytruncate`. Short compose volume syntax also creates a missing source as
   a root-owned directory: use `bind: {create_host_path: false}`.
+- `VPS_HOST_FINGERPRINT` for `appleboy/ssh-action` (drone-ssh) is the host's
+  ECDSA key fingerprint (`ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub`);
+  the ED25519 one fails with "host key fingerprint mismatch".
+- `/etc/infra-vps/notify.env` is an optional server-local override of
+  `config/notify.env` (it may not exist yet; `tee -a` creates it). On vps1 it
+  holds `AGENT_REQUESTS=on` since 2026-12-11.
 - Private service repos (ops-agent) are cloned on the server with a read-only
   deploy key (`~deploy/.ssh/<repo>-deploy`), not anonymously.
 - `docker compose` in the repo dir on the server reads
