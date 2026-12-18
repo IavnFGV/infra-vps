@@ -3,6 +3,19 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 
+## 2026-12-18 — агент сам разбирает падения CI (#15)
+- Почему: агент увидел падение Deploy Infra #122, но без логов и исходников не мог найти
+  причину, автор копировал их руками. Агент предложил чтение GitHub, PR и автопродолжение.
+  PR не делаем (push ветки запускает workflows, merge = deploy), всё остальное сделано.
+- Фид: для каждого упавшего прогона в окне файл `agent-feed/github-runs/<repo>-<run id>.txt` с логом
+  упавших job'ов вокруг первой ошибки; у прогона в `github.json` появились `id`, `sha`, `logs`.
+- Исполнитель: запросы `github` в том же inbox, без кнопки: `file`, `diff`, `log` по репозиториям
+  `AGENT_FEED_REPOS` и `issue` только в приватный `ops-agent` (3 в сутки, автору приходит заметка).
+  Общий код в `scripts/github_read.py`; редирект логов идёт без токена (с ним хранилище отвечает 401).
+- #122 сам по себе: тест фида держал фиксированную дату 2026-12-10, а окно 48 ч; даты теперь от «сейчас».
+- Нужно от автора: токену `GITHUB_FIX_TOKEN` на `ops-agent` дать Contents: Read-only и
+  Issues: Read and write (сейчас 403), до этого чтение работает только по публичным репо.
+
 ## 2026-12-11 — ops-agent включён на сервере
 - ops-agent: свой CI-ключ у deploy, мозг `codex:auto` + бесплатные OpenRouter, бот-посредник
   (подробности в CHANGELOG ops-agent). `GITHUB_FIX_TOKEN` получил Pull requests: Read-only.

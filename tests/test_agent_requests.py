@@ -149,6 +149,7 @@ class AgentRequestTests(unittest.TestCase):
             "AGENT_UID": str(os.getuid()),
             "AGENT_GID": str(os.getgid()),
             "AGENT_EXEC_PATH": str(self.bin),
+            "GITHUB_API_URL": self.api.url,
             "CALLS": str(self.calls),
             "PATH": f"{tools}:{os.environ['PATH']}",
         }
@@ -429,6 +430,86 @@ class AgentRequestTests(unittest.TestCase):
         self.press("run:abcd1234", {"id": 7, "text": "confirm"})
         self.assertIn("compose pull", self.ran())
         self.assertIn("rescan", self.ran())
+
+    # -- GitHub requests (infra-vps#15) --
+    def github(self, request_id, spec, reason="CI failed"):
+        body = {"id": request_id, "github": spec, "reason": reason}
+        (self.inbox / f"{request_id}.json").write_text(json.dumps(body))
+
+    def test_github_reads_run_without_asking_and_only_for_allowed_repos(self):
+        import base64
+        self.settings = {"AGENT_REQUESTS": "on", "GITHUB_FIX_TOKEN": "GH", "AGENT_FEED_REPOS": "o/a"}
+        self.api.github_routes = {
+            "/repos/o/a/contents/tests/x.py?ref=main": (200, {
+                "type": "file", "encoding": "base64",
+                "content": base64.b64encode(b"one\ntwo\nthree\n").decode()}),
+            "/repos/o/a/compare/abc...def": (200, "diff --git a/x b/x\n+new\n"),
+            "/repos/o/a/actions/runs/55": (200, {"name": "CI", "run_number": 9, "conclusion": "failure"}),
+            "/repos/o/a/actions/runs/55/jobs?filter=latest&per_page=50": (200, {"jobs": [
+                {"id": 66, "name": "test", "conclusion": "failure",
+                 "steps": [{"name": "Run tests", "conclusion": "failure"}]}]}),
+            "/repos/o/a/actions/jobs/66/logs": (200, "2026-12-18T10:00:00Z FAIL: t\n2026-12-18T10:00:01Z ##[error]exit 1\n"),
+        }
+        self.github("f", {"op": "file", "repo": "o/a", "path": "tests/x.py", "first": 2, "last": 3})
+        self.github("d", {"op": "diff", "repo": "o/a", "base": "abc", "head": "def"})
+        self.github("l", {"op": "log", "repo": "o/a", "run": 55})
+        self.github("other", {"op": "file", "repo": "o/secret", "path": "x"})
+        self.github("trav", {"op": "file", "repo": "o/a", "path": "../../etc/passwd"})
+        self.github("extra", {"op": "diff", "repo": "o/a", "base": "a", "head": "b", "url": "http://x"})
+        self.bot()
+        self.assertEqual(self.api.telegram_calls("sendMessage"), [])  # reads are silent
+        self.assertEqual(self.ran(), "")
+        self.assertEqual(self.result("f")["status"], "done")
+        self.assertIn("    2 two\n    3 three", self.result("f")["output"])
+        self.assertNotIn("one", self.result("f")["output"].split("\n", 1)[1])
+        self.assertIn("+new", self.result("d")["output"])
+        self.assertIn("failed at step: Run tests", self.result("l")["output"])
+        self.assertIn("FAIL: t", self.result("l")["output"])
+        self.assertEqual(self.result("other")["status"], "invalid")
+        self.assertEqual(self.result("trav")["status"], "invalid")
+        self.assertEqual(self.result("extra")["status"], "invalid")
+        github_calls = [r for r in self.api.requests if r[1].startswith("/repos/")]
+        self.assertTrue(github_calls and all(r[0] == "GET" for r in github_calls))
+        self.assertTrue(all(r[3].get("Authorization") == "Bearer GH" for r in github_calls))
+        self.assertNotIn("/repos/o/secret", " ".join(r[1] for r in github_calls))
+        self.assertIn('agent-request d github {"op": "diff"', (self.reports / "fixes.log").read_text())
+
+    def test_github_issue_only_in_the_private_repo_and_rate_limited(self):
+        self.settings = {"AGENT_REQUESTS": "on", "GITHUB_FIX_TOKEN": "GH",
+                         "AGENT_GITHUB_ISSUE_REPOS": "o/private", "AGENT_GITHUB_ISSUES_PER_DAY": "1"}
+        self.github("i1", {"op": "issue", "repo": "o/private", "title": "CI: test fails\u202e",
+                           "body": "## Причина\nдата в тесте"})
+        self.github("i2", {"op": "issue", "repo": "IavnFGV/infra-vps", "title": "x", "body": "y"})
+        self.bot()
+        self.github("i3", {"op": "issue", "repo": "o/private", "title": "again", "body": "y"})
+        self.bot()
+        self.assertEqual(self.result("i1")["status"], "done")
+        self.assertEqual(self.result("i1")["output"], "https://github.com/o/private/issues/7")
+        self.assertEqual(self.result("i2")["status"], "invalid")      # public repo: no issue
+        self.assertEqual(self.result("i3")["decision"], "rate-limit")
+        posts = [r for r in self.api.requests if r[0] == "POST" and r[1].startswith("/repos/")]
+        self.assertEqual(len(posts), 1)
+        body = json.loads(posts[0][2])
+        self.assertEqual(body["title"], "[ops-agent] CI: test fails")
+        self.assertIn("дата в тесте", body["body"])
+        self.assertIn("Создано ops-agent", body["body"])
+        sent = self.api.telegram_calls("sendMessage")
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Агент завёл issue: https://github.com/o/private/issues/7", sent[0]["text"])
+
+    def test_github_off_and_reads_rate_limited(self):
+        self.settings = {"AGENT_REQUESTS": "on", "GITHUB_FIX_TOKEN": "GH", "AGENT_FEED_REPOS": "o/a",
+                         "AGENT_GITHUB_PER_HOUR": "1"}
+        self.api.github_routes = {"/repos/o/a/compare/a...b": (200, "d")}
+        self.github("g1", {"op": "diff", "repo": "o/a", "base": "a", "head": "b"})
+        self.github("g2", {"op": "diff", "repo": "o/a", "base": "a", "head": "b"})
+        self.bot()
+        self.assertEqual(self.result("g1")["status"], "done")
+        self.assertEqual(self.result("g2")["decision"], "rate-limit")
+        self.settings["AGENT_GITHUB"] = "off"
+        self.github("g3", {"op": "diff", "repo": "o/a", "base": "a", "head": "b"})
+        self.bot()
+        self.assertEqual(self.result("g3")["decision"], "github-off")
 
     def test_agent_check_cli(self):
         path = self.root / "r1.json"

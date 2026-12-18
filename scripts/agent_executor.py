@@ -29,6 +29,15 @@ Result file   RESULTS/<id>.json:
    "decision": rule|once|always|reject|timeout|..., "argv", "exit_code",
    "output" (last 4000 chars), "error", "received", "finished"}
 
+GitHub requests (infra-vps#15) use the same inbox and result files, but run
+no command and never ask: reads of the service repos (file, diff, failed-job
+log) and an issue in a private repo (AGENT_GITHUB_ISSUE_REPOS), with the
+host's GITHUB_FIX_TOKEN, rate-limited. Code: github_read.py.
+  {"id": "<id>", "reason": "why", "github": {"op": "file", "repo": "o/r",
+   "path": "tests/x.py", "ref": "main", "first": 1, "last": 200}}
+  op diff: base, head; op log: run (the run id from github.json);
+  op issue: title, body (Markdown). AGENT_GITHUB=off turns them all off.
+
 Rule file: {"rules": [{"argv": [...], "added": ..., "by": ..., "request": ...}]}
   A rule matches when it has exactly as many elements as the request and
   every element matches: a literal equals the argument byte for byte, or the
@@ -41,6 +50,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import importlib.util
 import ipaddress
 import json
 import os
@@ -77,6 +87,21 @@ FILE_NAME = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]{0,63})\.json")
 COMMAND_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
 SERVICE = re.compile(r"[A-Za-z0-9._-]{0,64}")
 PRINTABLE_ASCII = re.compile(r"[\x20-\x7e]+")
+
+
+def _load_github_read():
+    spec = importlib.util.spec_from_file_location("github_read", Path(__file__).resolve().parent / "github_read.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+gh = _load_github_read()
+GITHUB_OUTPUT_KEEP = 60_000
+GITHUB_OPS = {"file": ({"repo", "path"}, {"ref", "first", "last"}),
+              "diff": ({"repo", "base", "head"}, set()),
+              "log": ({"repo", "run"}, set()),
+              "issue": ({"repo", "title", "body"}, set())}
 
 
 def _ip(value: str) -> bool:
@@ -176,9 +201,67 @@ def resolve(name: str) -> str | None:
     return shutil.which(name, path=EXEC_PATH)
 
 
+def clean_body(value: str, limit: int) -> str:
+    """Multi-line agent text (issue body): printable characters and newlines."""
+    return "".join(c if c.isprintable() or c == "\n" else " " for c in value)[:limit]
+
+
+def validate_github(spec) -> tuple[dict | None, str | None]:
+    """Shape only; the repo is checked against the config when it runs."""
+    if not isinstance(spec, dict) or spec.get("op") not in GITHUB_OPS:
+        return None, f"github.op must be one of: {', '.join(GITHUB_OPS)}"
+    required, optional = GITHUB_OPS[spec["op"]]
+    fields = set(spec) - {"op"}
+    if required - fields or fields - required - optional:
+        return None, f"github {spec['op']} takes {sorted(required)} and optional {sorted(optional)}"
+    out = {"op": spec["op"]}
+    try:
+        if not isinstance(spec["repo"], str) or not gh.REPO.fullmatch(spec["repo"]):
+            raise ValueError("repo must be owner/name")
+        out["repo"] = spec["repo"]
+        if spec["op"] == "file":
+            out["path"] = gh.check_path(spec["path"])
+            out["ref"] = gh.check_ref(spec.get("ref", "main"))
+            for key in ("first", "last"):
+                if key in spec:
+                    if not isinstance(spec[key], int) or isinstance(spec[key], bool) or not 1 <= spec[key] <= 1_000_000:
+                        raise ValueError(f"{key} must be a line number")
+                    out[key] = spec[key]
+        elif spec["op"] == "diff":
+            out["base"] = gh.check_ref(spec["base"], "base")
+            out["head"] = gh.check_ref(spec["head"], "head")
+        elif spec["op"] == "log":
+            if not isinstance(spec["run"], int) or isinstance(spec["run"], bool) or spec["run"] <= 0:
+                raise ValueError("run must be the run id (a number) from github.json")
+            out["run"] = spec["run"]
+        else:
+            if not isinstance(spec["title"], str) or not clean_text(spec["title"], gh.ISSUE_TITLE_MAX):
+                raise ValueError("title is required")
+            if not isinstance(spec["body"], str) or not spec["body"].strip():
+                raise ValueError("body is required")
+            out["title"] = clean_text(spec["title"], gh.ISSUE_TITLE_MAX)
+            out["body"] = clean_body(spec["body"], gh.ISSUE_BODY_MAX)
+    except ValueError as exc:
+        return None, f"github {spec['op']}: {exc}"
+    return out, None
+
+
 def validate_request(data, file_id: str) -> tuple[dict | None, str | None]:
     if not isinstance(data, dict):
         return None, "request must be a JSON object"
+    if "github" in data:
+        unknown = set(data) - {"id", "github", "reason"}
+        if unknown:
+            return None, f"unknown fields: {sorted(unknown)}"
+        if data.get("id") != file_id:
+            return None, "id must equal the file name without .json"
+        reason = data.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            return None, "reason is required"
+        spec, error = validate_github(data["github"])
+        if error:
+            return None, error
+        return {"id": file_id, "github": spec, "reason": clean_text(reason, 500)}, None
     unknown = set(data) - {"id", "argv", "reason", "service"}
     if unknown:
         return None, f"unknown fields: {sorted(unknown)}"
@@ -441,6 +524,9 @@ def handle_request(tg, config, chat, state, request_id, request, error) -> None:
                      received=received, finished=received)
         return
     request["received"] = received
+    if "github" in request:
+        handle_github(tg, config, chat, state, request)
+        return
     argv = request["argv"]
     log(f"agent-request {request_id} received: argv={json.dumps(argv)} service={request['service']!r} "
         f"reason={json.dumps(request['reason'], ensure_ascii=False)}")
@@ -491,6 +577,60 @@ def handle_request(tg, config, chat, state, request_id, request, error) -> None:
     write_result(request_id, status="pending", decision="waiting", argv=argv, received=received,
                  expires=iso(now() + ttl))
     log(f"agent-request {request_id} waits for an answer (nonce {nonce[:4]}…)")
+
+
+def github_enabled(config: dict) -> bool:
+    return config.get("AGENT_GITHUB", "on").strip().lower() not in ("off", "false", "no", "0")
+
+
+def handle_github(tg, config: dict, chat: str, state: dict, request: dict) -> None:
+    """Reads and the issue: no command, no button; limits, allowed repos."""
+    spec, request_id, received = request["github"], request["id"], request["received"]
+    shown = {k: v for k, v in spec.items() if k != "body"}
+    log(f"agent-request {request_id} github {json.dumps(shown, ensure_ascii=False)} "
+        f"reason={json.dumps(request['reason'], ensure_ascii=False)}")
+
+    def refuse(status: str, decision: str, error: str) -> None:
+        log(f"agent-request {request_id} github {status}: {error}")
+        write_result(request_id, status=status, decision=decision, github=shown, error=error,
+                     received=received, finished=iso(now()))
+
+    if not github_enabled(config):
+        return refuse("rejected", "github-off", "GitHub requests are off (AGENT_GITHUB=off)")
+    issue = spec["op"] == "issue"
+    allowed = (gh.repos(config, "AGENT_GITHUB_ISSUE_REPOS", gh.DEFAULT_ISSUE_REPOS) if issue
+               else gh.repos(config))
+    if spec["repo"] not in allowed:
+        return refuse("invalid", "invalid", f"repo must be one of: {' '.join(allowed)}")
+    token = config.get("GITHUB_FIX_TOKEN", "")
+    if not token:
+        return refuse("failed", "no-token", "GITHUB_FIX_TOKEN is not configured")
+    key, window, limit = (("github_issues", 86400, setting(config, "AGENT_GITHUB_ISSUES_PER_DAY", 3)) if issue
+                          else ("github_reads", 3600, setting(config, "AGENT_GITHUB_PER_HOUR", 30)))
+    stamps = [t for t in state.get(key, []) if t > now() - window]
+    if len(stamps) >= limit:
+        state[key] = stamps
+        return refuse("rejected", "rate-limit",
+                      f"at most {limit} {'issues a day' if issue else 'GitHub reads an hour'}")
+    state[key] = stamps + [now()]
+    save_state(state)
+    try:
+        if spec["op"] == "file":
+            output = gh.read_file(spec["repo"], spec["path"], spec["ref"], token, spec.get("first"), spec.get("last"))
+        elif spec["op"] == "diff":
+            output = gh.diff(spec["repo"], spec["base"], spec["head"], token)
+        elif spec["op"] == "log":
+            output = gh.run_logs(spec["repo"], spec["run"], token)
+        else:
+            output = gh.create_issue(spec["repo"], spec["title"], spec["body"], token)
+    except (gh.GitHubError, ValueError, KeyError) as exc:
+        return refuse("failed", "github", str(exc)[:1000])
+    log(f"agent-request {request_id} github done: {len(output)} chars")
+    write_result(request_id, status="done", decision="github", github=shown,
+                 output=output[:GITHUB_OUTPUT_KEEP], received=received, finished=iso(now()))
+    if issue:
+        send(tg, "sendMessage", chat_id=chat, disable_web_page_preview=True,
+             text=f"🤖 Агент завёл issue: {output}\n{spec['title']}")
 
 
 def expire(tg, state: dict, chat: str) -> bool:
@@ -587,6 +727,10 @@ def check_file(path: str) -> int:
     if error:
         print(f"invalid: {error}")
         return 1
+    if "github" in request:
+        print(f"github request: {json.dumps({k: v for k, v in request['github'].items() if k != 'body'})}")
+        print("would run without asking (read-only, or an issue in AGENT_GITHUB_ISSUE_REPOS), rate-limited")
+        return 0
     rule = matching_rule(request["argv"])
     print(f"command: {display(request['argv'])}")
     if rule is not None:

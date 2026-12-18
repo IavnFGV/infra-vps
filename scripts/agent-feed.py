@@ -11,6 +11,10 @@ as JSON into a folder the agent gets read-only (/host/agent-feed):
                               disk/memory, reboot-required
   AGENT_FEED_DIR/github.json  workflow runs and closed PRs of the service
                               repos in the last AGENT_FEED_GITHUB_HOURS hours
+  AGENT_FEED_DIR/github-runs/<owner>__<repo>-<run id>.txt
+                              the failed jobs' log around the first error, one
+                              file per failed run in the window (infra-vps#15);
+                              the run's "logs" field in github.json names it
 
 The GitHub token (GITHUB_FIX_TOKEN from the notify config, the same as the
 security fix bot's) stays on the host: files hold only the facts. Key
@@ -24,6 +28,7 @@ Usage: agent-feed.py [host|github|all]   (default all; scheduled-tasks/agent-fee
 from __future__ import annotations
 
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
@@ -35,17 +40,29 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+
+def _load_github_read():
+    # python3 -I does not put the script's directory on sys.path.
+    spec = importlib.util.spec_from_file_location("github_read", Path(__file__).resolve().parent / "github_read.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+gh = _load_github_read()
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FEED_DIR = Path(os.environ.get("AGENT_FEED_DIR", "/var/lib/infra-vps/agent-feed"))
 GITHUB_API_URL = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 GITHUB_HOURS = float(os.environ.get("AGENT_FEED_GITHUB_HOURS", "48"))
-DEFAULT_REPOS = "IavnFGV/infra-vps IavnFGV/ops-agent IavnFGV/EnglishBot-with-agents IavnFGV/report-hub IavnFGV/tts-service"
+DEFAULT_REPOS = gh.DEFAULT_REPOS
 REPOS = os.environ.get("AGENT_FEED_REPOS", DEFAULT_REPOS).split()
 CERT_DIR = Path(os.environ.get("AGENT_FEED_CERT_DIR", str(REPO_ROOT / "certbot" / "conf" / "live")))
 PASSWD = Path(os.environ.get("AGENT_FEED_PASSWD", "/etc/passwd"))
 REBOOT_FILE = Path(os.environ.get("AGENT_FEED_REBOOT_FILE", "/var/run/reboot-required"))
 DECRYPT_BIN = os.environ.get("DECRYPT_SCRIPT", str(REPO_ROOT / "scripts" / "decrypt-value.sh"))
 TITLE_MAX = 120
+LOGS_DIR = "github-runs"
+LOGS_PER_RUN = int(os.environ.get("AGENT_FEED_LOGS_PER_RUN", "10"))  # new log downloads per feed run
 NOLOGIN = ("/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false", "/bin/sync")
 
 
@@ -216,6 +233,7 @@ def repo_events(repo: str, token: str, since: dt.datetime) -> dict:
                 "branch": cut(run.get("head_branch"), 60), "status": run.get("status"),
                 "conclusion": run.get("conclusion"), "created": run.get("created_at"),
                 "actor": (run.get("actor") or {}).get("login"), "run": run.get("run_number"),
+                "id": run.get("id"), "sha": (run.get("head_sha") or "")[:12],
                 "title": cut(run.get("display_title")),
             })
     except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -264,7 +282,40 @@ def github_feed() -> dict:
     repos = [repo_events(repo, token, since) for repo in REPOS]
     data["summary"] = summarize(repos)
     data["repos"] = repos
+    failed_run_logs(repos, token)
     return data
+
+
+def failed_run_logs(repos: list[dict], token: str) -> None:
+    """One text file per failed run in the window (logs never change once the
+    run is over, so a file is fetched once); files of runs that left the
+    window are removed. Sets run["logs"] to the file name."""
+    folder = FEED_DIR / LOGS_DIR
+    folder.mkdir(mode=0o755, parents=True, exist_ok=True)
+    keep, fetched = set(), 0
+    for repo in repos:
+        for run in repo.get("runs", []):
+            if run.get("conclusion") not in gh.FAILED or not isinstance(run.get("id"), int):
+                continue
+            name = f"{repo['repo'].replace('/', '__')}-{run['id']}.txt"
+            keep.add(name)
+            path = folder / name
+            if not path.exists():
+                if fetched >= LOGS_PER_RUN:
+                    continue  # next feed run
+                fetched += 1
+                try:
+                    text = gh.run_logs(repo["repo"], run["id"], token)
+                except (gh.GitHubError, ValueError, KeyError) as exc:
+                    text = f"log unavailable: {cut(str(exc), 300)}"
+                tmp = folder / f".{name}.tmp"
+                tmp.write_text(text + "\n", encoding="utf-8")
+                tmp.chmod(0o644)
+                os.replace(tmp, path)
+            run["logs"] = f"{LOGS_DIR}/{name}"
+    for old in folder.glob("*.txt"):
+        if old.name not in keep:
+            old.unlink(missing_ok=True)
 
 
 def main(argv: list[str]) -> int:

@@ -22,6 +22,7 @@ class FakeApi:
         self.github_runs = []          # list returned by .../runs
         self.run_after_dispatch = None  # run that appears once dispatched
         self.message_id = 1000          # ids of sent messages
+        self.github_routes = {}         # path -> (code, body: dict/list/str): GitHub reads (#15)
         api = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -37,7 +38,17 @@ class FakeApi:
 
             def do_GET(self):
                 api.requests.append(("GET", self.path, None, dict(self.headers)))
-                if self.path.endswith("/runs?event=workflow_dispatch&per_page=10"):
+                if self.path in api.github_routes:
+                    code, body = api.github_routes[self.path]
+                    if isinstance(body, str):
+                        data = body.encode()
+                        self.send_response(code)
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                    else:
+                        self.reply(body, code)
+                elif self.path.endswith("/runs?event=workflow_dispatch&per_page=10"):
                     self.reply({"workflow_runs": api.github_runs})
                 elif self.path.endswith("/jobs"):
                     self.reply({"jobs": [{"name": "test", "conclusion": "success"},
@@ -58,6 +69,8 @@ class FakeApi:
                     if api.run_after_dispatch:
                         api.github_runs = [*api.github_runs, api.run_after_dispatch]
                     self.reply(None, 204)
+                elif self.path.endswith("/issues"):
+                    self.reply({"number": 7, "html_url": "https://github.com/o/private/issues/7"}, 201)
                 elif self.path.endswith("/sendMessage"):
                     api.message_id += 1
                     self.reply({"ok": True, "result": {"message_id": api.message_id}})

@@ -140,6 +140,38 @@ generalises. Check a request without running it:
 sudo python3 /workspaces/infra-vps/scripts/security-fix-bot.py agent-check /path/to/<id>.json
 ```
 
+## GitHub requests (#15): reads and an issue, no button
+
+Same inbox, same results, but no command runs and nobody is asked. The
+executor holds `GITHUB_FIX_TOKEN`; the agent gets text. Code:
+`scripts/github_read.py` (shared with the feed).
+
+```json
+{"id": "20261218T120000Z-ab12cd34", "reason": "Deploy Infra #122 failed in test_agent_feed",
+ "github": {"op": "file", "repo": "IavnFGV/infra-vps", "path": "tests/test_agent_feed.py",
+            "ref": "main", "first": 50, "last": 120}}
+```
+
+| op | fields | result `output` |
+|---|---|---|
+| `file` | `repo`, `path`, optional `ref` (default `main`), `first`, `last` | numbered lines (a directory: its entries) |
+| `diff` | `repo`, `base`, `head` | unified diff, cut at 60k chars |
+| `log` | `repo`, `run` (run **id** from `github.json`) | the failed jobs' log around the first error |
+| `issue` | `repo`, `title` (≤120), `body` (Markdown, ≤6000) | the issue URL; the author gets a Telegram note |
+
+- Reads only in `AGENT_FEED_REPOS`, issues only in `AGENT_GITHUB_ISSUE_REPOS`
+  (default the private `IavnFGV/ops-agent`: in a public repo a fooled agent
+  would publish whatever it was told to). Title gets `[ops-agent] `, body a
+  footer saying a model wrote it.
+- Paths and refs are checked (`[A-Za-z0-9._/@+-]`, no `..`, no leading `-`
+  or `/`); every API path is built by the executor, never taken from the
+  request. Only GET, except the one `POST /issues`.
+- No code changes, branches or PRs: a push to a branch runs workflows, and a
+  merge is a deploy. The fix goes from the issue through the author.
+- Results: `status` `done`/`failed`, `decision` `github` (or `invalid`,
+  `rate-limit`, `github-off`, `no-token`), `github` = the request without the
+  body, `output` up to 60k chars.
+
 ## Settings (notify config)
 
 In `config/notify.env` (committed) or `/etc/infra-vps/notify.env` (host only):
@@ -151,6 +183,11 @@ In `config/notify.env` (committed) or `/etc/infra-vps/notify.env` (host only):
 | `AGENT_AUTO_PER_HOUR` | `10` | automatic (rule) runs per hour; beyond it the bot asks |
 | `AGENT_MAX_PENDING` | `5` | waiting requests; more -> `rejected` |
 | `AGENT_CMD_TIMEOUT` | `900` | seconds per command |
+| `AGENT_GITHUB` | `on` | `off` = refuse GitHub requests (#15) |
+| `AGENT_GITHUB_PER_HOUR` | `30` | GitHub reads per hour |
+| `AGENT_GITHUB_ISSUES_PER_DAY` | `3` | issues per day |
+| `AGENT_GITHUB_ISSUE_REPOS` | `IavnFGV/ops-agent` | where issues may go (keep it private) |
+| `AGENT_FEED_REPOS` | the five service repos | where reads may go (also the feed's list) |
 
 ## Turning it on
 

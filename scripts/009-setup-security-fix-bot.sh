@@ -113,7 +113,7 @@ if [[ "$(cat "${UNIT_FILE}" 2>/dev/null || true)" != "${unit}" ]]; then
   systemctl daemon-reload
 fi
 
-stamp="$(cat "${UNIT_FILE}" "${REPO_ROOT}/scripts/security-fix-bot.py" "${REPO_ROOT}/scripts/agent_executor.py" | sha256sum | cut -d' ' -f1)"
+stamp="$(cat "${UNIT_FILE}" "${REPO_ROOT}/scripts/security-fix-bot.py" "${REPO_ROOT}/scripts/agent_executor.py" "${REPO_ROOT}/scripts/github_read.py" | sha256sum | cut -d' ' -f1)"
 systemctl enable "${UNIT_NAME}" >/dev/null 2>&1
 if [[ "$(cat "${STAMP_FILE}" 2>/dev/null || true)" != "${stamp}" ]] || ! systemctl is-active --quiet "${UNIT_NAME}"; then
   systemctl restart "${UNIT_NAME}"
