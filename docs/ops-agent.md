@@ -24,22 +24,27 @@ The folder is created by `009-setup-security-fix-bot.sh` (root 0755); the
 ops-agent mounts it with `create_host_path: false`, so infra must be
 deployed first. Files are 0644, written atomically.
 
-**GitHub token.** `github.json` uses `GITHUB_FIX_TOKEN` from the notify
-config (the same fine-grained PAT as the report's rebuild buttons). It never
-leaves the host. Checked 2026-12-11: it reads Actions runs of all five repos
-and PRs of the public ones; PRs of the private `ops-agent` give 403 (the
-token lacks "Pull requests: read" there) — recorded as `prs_error` for that
-repo. To fix: add *Pull requests: Read-only* (and keep *Actions: Read and
-write*) for `ops-agent` in the token's settings on GitHub. Without any token
-`github.json` is `{"error": "no GITHUB_FIX_TOKEN ..."}`.
+**GitHub token.** The feed, the report's rebuild buttons and the agent's
+GitHub requests (#15) use one fine-grained PAT, `GITHUB_FIX_TOKEN` from the
+notify config. It never leaves the host. Permissions (set 2026-12-18):
 
-**Token permissions for #15** (reads by request, logs, issues): *Contents:
-Read-only* and *Actions: Read* on every repo of `AGENT_FEED_REPOS`, *Issues:
-Read and write* on `AGENT_GITHUB_ISSUE_REPOS` (default the private
-`ops-agent`). Checked 2026-12-18: public repos read fine; `ops-agent` gives
-403 for contents and issues until the author adds them. Job logs are served by
-a redirect to blob storage: `github_read.request` follows it without the
-token (with it the storage answers 401).
+| permission | access | used by |
+|---|---|---|
+| Actions | Read and write | runs in `github.json`, job logs; dispatch of rebuild workflows (report buttons) |
+| Contents | Read-only | agent requests `file`, `diff` |
+| Issues | Read and write | agent request `issue` (the executor allows only `AGENT_GITHUB_ISSUE_REPOS`) |
+| Pull requests | Read-only | PRs in `github.json` |
+| Metadata | Read-only | required by GitHub |
+
+Repository access: *Only select repositories* — the five of
+`AGENT_FEED_REPOS`; not *All repositories*, so a leaked token reaches no more
+than these. Checked live 2026-12-18 from the agent's container: `file`/`diff`
+on the private `ops-agent` and on `tts-service` work, issue creation in
+`ops-agent` is allowed, `github.json` has no `runs_error`/`prs_error` for any
+repo. Without any token `github.json` is `{"error": "no GITHUB_FIX_TOKEN ..."}`.
+
+Job logs are served by a redirect to blob storage: `github_read.request`
+follows it without the token (with it the storage answers 401).
 
 CI logs are untrusted too: a PR from a fork prints its own text into them.
 

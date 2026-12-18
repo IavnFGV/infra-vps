@@ -13,8 +13,9 @@ Newest first. What changed and why; details are in `docs/` and git history.
   `AGENT_FEED_REPOS` и `issue` только в приватный `ops-agent` (3 в сутки, автору приходит заметка).
   Общий код в `scripts/github_read.py`; редирект логов идёт без токена (с ним хранилище отвечает 401).
 - #122 сам по себе: тест фида держал фиксированную дату 2026-12-10, а окно 48 ч; даты теперь от «сейчас».
-- Нужно от автора: токену `GITHUB_FIX_TOKEN` на `ops-agent` дать Contents: Read-only и
-  Issues: Read and write (сейчас 403), до этого чтение работает только по публичным репо.
+- Токен `GITHUB_FIX_TOKEN`: автор добавил Contents: Read-only и Issues: Read and write, доступ к
+  пяти репозиториям сервисов. Проверено вживую: чтение и diff по приватному `ops-agent` работают,
+  issue создавать можно. Таблица прав в `docs/ops-agent.md`.
 
 ## 2026-12-11 — ops-agent включён на сервере
 - ops-agent: свой CI-ключ у deploy, мозг `codex:auto` + бесплатные OpenRouter, бот-посредник
