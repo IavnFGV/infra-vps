@@ -3,7 +3,7 @@
 # (one container per profile, domains in EGRESS_DOMAINS).
 # Contract: docs/egress-proxy.md. Rebuilt on every infra deploy and weekly
 # (.github/workflows/deploy.yml) to pick up Alpine security fixes.
-FROM alpine:3.25.0
+FROM alpine:3.25.1
 
 # Changes on every build (006-deploy-infra.sh), so the build cache never hides a fix.
 ARG SECURITY_REFRESH=0
