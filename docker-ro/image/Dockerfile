@@ -2,7 +2,7 @@
 # stdlib Python, allows only GET of a few endpoints, redacts Env from inspect.
 # Rebuilt on every infra deploy and weekly (.github/workflows/deploy.yml);
 # the Alpine base is bumped by Dependabot.
-FROM alpine:3.25.0
+FROM alpine:3.25.1
 
 # Changes on every build (006-deploy-infra.sh), so the build cache never hides a fix.
 ARG SECURITY_REFRESH=0
