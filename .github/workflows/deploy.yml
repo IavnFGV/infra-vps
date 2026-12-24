@@ -96,6 +96,10 @@ jobs:
             test "$(git rev-parse HEAD)" = "${DEPLOY_SHA}"
             ./scripts/006-deploy-infra.sh </dev/null
             ./scripts/apply-services.sh </dev/null
+            # Service deploys call these helpers from PATH: keep them equal to the repo.
+            for helper in register-service register-service-scheduled-tasks sync-scheduled-tasks; do
+              sudo install -m 0755 "scripts/${helper}.sh" "/usr/local/bin/infra-vps-${helper}"
+            done
             # Dockge runs our patched image; rebuild it if Dockge is installed.
             if [ -f /opt/dockge/compose.yaml ]; then sudo ./scripts/007-install-dockge.sh </dev/null; fi
             sudo ./scripts/009-setup-security-fix-bot.sh </dev/null

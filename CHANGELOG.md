@@ -8,6 +8,8 @@ Newest first. What changed and why; details are in `docs/` and git history.
   (звонок в веб-версии открывается в iframe, общий `DENY` его запрещал).
 - `drive-sync-push`: на Drive лежит метка сервера-владельца. Новый сервер с пустой папкой больше не
   сотрёт копии: сначала `--restore`, потом `--claim`. Повторный запуск поверх идущего пропускается.
+- Деплой обновляет `infra-vps-register*` и `infra-vps-sync-scheduled-tasks` в `/usr/local/bin`: на сервере
+  лежала копия от июня, новые поля карточки она бы потеряла.
 - Задача отправки сама обновляет `/usr/local/bin/drive-sync-push` из репозитория.
 - ops-agent видит CI репозитория busy-chat (`AGENT_FEED_REPOS`).
 - fail2ban `nginx-4xx` не считает `/_matrix/client/`: 404 там обычный ответ «ещё не задано».
