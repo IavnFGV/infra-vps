@@ -21,7 +21,7 @@ import urllib.request
 
 GITHUB_API_URL = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 DEFAULT_REPOS = ("IavnFGV/infra-vps IavnFGV/ops-agent IavnFGV/EnglishBot-with-agents "
-                 "IavnFGV/report-hub IavnFGV/tts-service")
+                 "IavnFGV/report-hub IavnFGV/tts-service IavnFGV/busy-chat")
 DEFAULT_ISSUE_REPOS = "IavnFGV/ops-agent"   # private: an issue there leaks nothing
 FAILED = ("failure", "timed_out", "startup_failure")
 

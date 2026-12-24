@@ -119,6 +119,9 @@ class Fail2banConfigTests(unittest.TestCase):
         self.assertFalse(counts("nginx-4xx", line(
             "GET /.well-known/acme-challenge/abc HTTP/1.1", 404)))
         self.assertFalse(counts("nginx-4xx", line("GET /favicon.ico HTTP/1.1", 404)))
+        self.assertFalse(counts("nginx-4xx", line(
+            "GET /_matrix/client/v3/room_keys/version HTTP/1.1", 404)))
+        self.assertTrue(counts("nginx-4xx", line("GET /_matrix/other HTTP/1.1", 404)))
 
     def test_nginx_writes_the_log_fail2ban_reads(self):
         nginx_conf = (ROOT / "nginx" / "nginx.conf").read_text()

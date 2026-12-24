@@ -9,7 +9,7 @@ The goal is convenience and repeatability:
 - one scheduled push to Google Drive through repo-managed cron tasks
 - optional repo-managed scheduled tasks that copy host files into the sync root
 - no live mount
-- no automatic restore from Google Drive yet
+- restore on a new node: `drive-sync-push --restore` (see "Moving to a new server")
 
 ## Scope
 
@@ -17,7 +17,7 @@ Current scope:
 
 - local folder on the VPS is the source of truth
 - files are pushed from the node to Google Drive
-- restore to a new node is not part of the initial setup
+- restoring to a new node is a separate manual step
 
 Out of scope for now:
 
@@ -142,6 +142,21 @@ Edit the sync settings:
 sudoedit /etc/drive-sync.env
 sudo systemctl daemon-reload
 ```
+
+## Moving to a new server
+
+`rclone sync` makes Google Drive equal to the local folder, so pushing from an
+empty `/srv/drive-sync` would delete every backup. Google Drive therefore holds
+`.drive-sync-owner` with the id of the only server that may push. On a new server
+the scheduled push fails with a message until you do this:
+
+```bash
+sudo drive-sync-push --restore   # Google Drive -> /srv/drive-sync, deletes nothing
+# restore the services from /srv/drive-sync/services/...
+sudo drive-sync-push --claim     # from now on this server pushes, the old one stops
+```
+
+A push that is still running makes the next one skip (`flock`).
 
 ## Repo-managed scheduled tasks
 

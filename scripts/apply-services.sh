@@ -97,6 +97,21 @@ generate_secret_location() {
 EOF
 }
 
+# Optional per-service settings of `location /` (registry card):
+#   CLIENT_MAX_BODY_SIZE  upload limit instead of nginx.conf's 20m
+#   X_FRAME_OPTIONS       SAMEORIGIN instead of ssl.conf's DENY
+generate_location_options() {
+    if [[ -n "${CLIENT_MAX_BODY_SIZE:-}" ]]; then
+        printf '        client_max_body_size %s;\n' "${CLIENT_MAX_BODY_SIZE}"
+    fi
+    if [[ -n "${X_FRAME_OPTIONS:-}" ]]; then
+        # An add_header here drops the ones inherited from ssl.conf: repeat them.
+        printf '        add_header X-Content-Type-Options nosniff always;\n'
+        printf '        add_header X-Frame-Options %s always;\n' "${X_FRAME_OPTIONS}"
+        printf '        add_header Referrer-Policy strict-origin-when-cross-origin always;\n'
+    fi
+}
+
 generate_http_config() {
     local domain="$1"
     local upstream_host="$2"
@@ -114,6 +129,7 @@ server {
     location / {
         proxy_pass http://${upstream_host}:${upstream_port};
         include /etc/nginx/snippets/proxy.conf;
+$(generate_location_options)
     }
 EOF
 
@@ -161,6 +177,7 @@ server {
     location / {
         proxy_pass http://${upstream_host}:${upstream_port};
         include /etc/nginx/snippets/proxy.conf;
+$(generate_location_options)
     }
 EOF
 
@@ -188,6 +205,16 @@ validate_service() {
     fi
 
     require_var "STATIC_SECRET" "${SERVICE_NAME}"
+
+    # Both values go into the nginx config as is.
+    if [[ -n "${CLIENT_MAX_BODY_SIZE:-}" && ! "${CLIENT_MAX_BODY_SIZE}" =~ ^[0-9]+[kKmMgG]?$ ]]; then
+        log "ERROR: bad CLIENT_MAX_BODY_SIZE for ${SERVICE_NAME}"
+        exit 1
+    fi
+    if [[ -n "${X_FRAME_OPTIONS:-}" && ! "${X_FRAME_OPTIONS}" =~ ^(DENY|SAMEORIGIN)$ ]]; then
+        log "ERROR: bad X_FRAME_OPTIONS for ${SERVICE_NAME} (DENY or SAMEORIGIN)"
+        exit 1
+    fi
 }
 
 issue_certificate_if_needed() {
@@ -223,6 +250,7 @@ apply_service() {
     unset SERVICE_NAME DOMAIN UPSTREAM_HOST UPSTREAM_PORT
     unset ENABLE_HTTPS LETSENCRYPT_EMAIL
     unset STATIC_SECRET STATIC_DIR
+    unset CLIENT_MAX_BODY_SIZE X_FRAME_OPTIONS
 
     log "Processing service file: ${service_file}"
 

@@ -16,7 +16,7 @@ scheduled task collects those facts on the host as root and writes JSON:
 | file | writer | when | what |
 | --- | --- | --- | --- |
 | `host.json` | `scheduled-tasks/agent-feed.sh` → `scripts/agent-feed.py` | every 15 min | TCP/UDP listeners with process, users with a login shell + SHA256 fingerprints of their `authorized_keys` (comments dropped: they hold e-mails), certificate `not_after`/`days_left` (`certbot/conf/live/*/cert.pem`), failed systemd units, disk `/`, memory, `reboot_required` |
-| `github.json` | same | every 15 min | per repo of `AGENT_FEED_REPOS` (default: infra-vps, ops-agent, EnglishBot-with-agents, report-hub, tts-service): workflow runs and closed PRs of the last 48 h, open PRs; `summary` = merged PRs (from Dependabot), failed runs |
+| `github.json` | same | every 15 min | per repo of `AGENT_FEED_REPOS` (default: infra-vps, ops-agent, EnglishBot-with-agents, report-hub, tts-service, busy-chat): workflow runs and closed PRs of the last 48 h, open PRs; `summary` = merged PRs (from Dependabot), failed runs |
 | `github-runs/<owner>__<repo>-<run id>.txt` | same (infra-vps#15) | once per failed run | for every failed run in the window: the failed jobs' log around the first `##[error]` (150 lines before, 15 after, timestamps dropped, ≤16k chars a job); the run in `github.json` gets `id`, `sha` and `logs` (this file's name); files of runs that left the window are removed; at most 10 new downloads per feed run |
 | `security-report.json` | `scheduled-tasks/security-report.sh` → `scripts/security-report-handoff.py` | daily, only with `SECURITY_REPORT_TO_AGENT=on` | see below |
 

@@ -132,10 +132,12 @@ EOF
 # Managed by infra-vps/scripts/010-setup-fail2ban.sh — re-run it instead of editing.
 # Mass client errors (path brute force, garbage on the TLS port). 401 and 429
 # are left out (expired sessions, rate limits of real users); so are ACME
-# challenges and the files browsers and crawlers ask for on their own.
+# challenges, the files browsers and crawlers ask for on their own, and the
+# Matrix client API (busy-chat): its clients get 404 for "not set yet" in normal
+# work, and Synapse limits password guessing itself.
 [Definition]
 failregex = ^<HOST> -[^"]*"[^"]*" (?:400|403|404|405|444)\s
-ignoreregex = ^\S+ -[^"]*"[A-Z]+ /(?:\.well-known/acme-challenge/|favicon\.ico|apple-touch-icon[^" ]*|robots\.txt)
+ignoreregex = ^\S+ -[^"]*"[A-Z]+ /(?:\.well-known/acme-challenge/|favicon\.ico|apple-touch-icon[^" ]*|robots\.txt|_matrix/client/)
 EOF
       ;;
     *)

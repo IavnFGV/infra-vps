@@ -70,6 +70,11 @@ Optional TLS fields:
 - `ENABLE_HTTPS=true|false`
 - `LETSENCRYPT_EMAIL=enc:...` when HTTPS is enabled
 
+Optional nginx fields:
+
+- `CLIENT_MAX_BODY_SIZE=1024m` - upload limit, default `20m`
+- `X_FRAME_OPTIONS=SAMEORIGIN` - lets the site frame itself, default `DENY`
+
 Secret static path field:
 
 - `STATIC_SECRET=enc:...`

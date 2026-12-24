@@ -64,7 +64,8 @@ default-route interface), Telegram's webhook senders `149.154.160.0/20` and
 - **Mass 4xx** (`nginx-4xx`): 401 and 429 are not counted (expired sessions,
   rate limits of real users); neither are `/.well-known/acme-challenge/`
   (certificate renewals: Let's Encrypt validates from changing IPs),
-  `favicon.ico`, `apple-touch-icon*`, `robots.txt`.
+  `favicon.ico`, `apple-touch-icon*`, `robots.txt`; nor `/_matrix/client/`
+  (busy-chat: a 404 there means "not set yet", Synapse rate-limits logins).
 - **IPv6.** Docker has no IPv6 on this server, so IPv6 clients reach nginx
   through `docker-proxy` and are logged with the bridge gateway address
   (172.x, never banned). Only IPv4 clients can be banned.

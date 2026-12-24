@@ -187,7 +187,7 @@ In `config/notify.env` (committed) or `/etc/infra-vps/notify.env` (host only):
 | `AGENT_GITHUB_PER_HOUR` | `30` | GitHub reads per hour |
 | `AGENT_GITHUB_ISSUES_PER_DAY` | `3` | issues per day |
 | `AGENT_GITHUB_ISSUE_REPOS` | `IavnFGV/ops-agent` | where issues may go (keep it private) |
-| `AGENT_FEED_REPOS` | the five service repos | where reads may go (also the feed's list) |
+| `AGENT_FEED_REPOS` | the six service repos | where reads may go (also the feed's list) |
 
 ## Turning it on
 
