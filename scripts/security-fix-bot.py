@@ -65,6 +65,8 @@ REPORT_BIN = os.environ.get("SECURITY_REPORT_BIN",
                             str(REPO_ROOT / "scheduled-tasks" / "security-report.sh"))
 DECRYPT_BIN = os.environ.get("DECRYPT_SCRIPT", str(REPO_ROOT / "scripts" / "decrypt-value.sh"))
 CMD_TIMEOUT = 1800
+BOOT_DIR = Path(os.environ.get("BOOT_DIR", "/boot"))
+KERNEL_IMAGE = re.compile(r"linux-image-((\d+\.\d+\.\d+-\d+)[a-z0-9-]*)")
 APT_PKG = re.compile(r"[a-z0-9][a-z0-9+.-]*(:[a-z0-9]+)?")
 
 
@@ -206,15 +208,61 @@ def fix_compose_pull(action, config, progress=no_progress) -> tuple[bool, str]:
                      cwd=compose_dir(action), progress=progress)
 
 
+def dpkg_field(package: str, field: str) -> str:
+    """A dpkg field of an installed package, '' when it is not installed."""
+    result = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${" + field + "}\n", package],
+                            text=True, capture_output=True, timeout=60)
+    for line in result.stdout.splitlines():
+        status, _, value = line.partition("\t")
+        if status.startswith("ii"):
+            return value
+    return ""
+
+
+def version_ge(have: str, want: str) -> bool:
+    return bool(have) and subprocess.run(["dpkg", "--compare-versions", have, "ge", want],
+                                         timeout=60).returncode == 0
+
+
+def check_apt_result(action, output: str) -> list[str]:
+    """What is still not fixed. apt exits 0 also when it had nothing to upgrade."""
+    if "expect" not in action:  # proposal written before the check existed
+        return ["apt ничего не обновил"] if "\n0 upgraded, 0 newly installed" in output else []
+    problems = []
+    for package, fixed in action["expect"]:
+        have = dpkg_field(package, "Version")
+        if not version_ge(have, fixed):
+            problems.append(f"{package}: стоит {have or 'ничего'}, нужна {fixed}")
+    if action.get("kernel_expect"):
+        want = re.match(r"\d+\.\d+\.\d+-\d+", action["kernel_expect"])
+        images = [m for p in action["packages"] if (m := KERNEL_IMAGE.search(dpkg_field(p, "Depends")))]
+        ready = [m for m in images if want and version_ge(m.group(2), want.group(0))]
+        if not ready:
+            problems.append(f"ядро: стоит {', '.join(m.group(1) for m in images) or 'неизвестно'}, "
+                            f"нужно {action['kernel_expect']}")
+        for match in ready:
+            problems += [f"ядро: нет файла {BOOT_DIR / name}"
+                         for name in (f"vmlinuz-{match.group(1)}", f"initrd.img-{match.group(1)}")
+                         if not (BOOT_DIR / name).is_file()]
+    return problems
+
+
 def fix_apt_upgrade(action, config, progress=no_progress) -> tuple[bool, str]:
     packages = action.get("packages") or []
     if not packages or not all(APT_PKG.fullmatch(p) for p in packages):
         raise ValueError(f"bad package list: {packages}")
     env = {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "a"}
-    return run_steps([["apt-get", "update"],
-                      ["apt-get", "install", "-y", "--only-upgrade",
-                       "-o", "Dpkg::Options::=--force-confold", *packages]], env=env,
-                     progress=progress)
+    # --no-remove: apt stops instead of removing anything to get the upgrade in.
+    ok, output = run_steps([["apt-get", "update"],
+                            ["apt-get", "install", "-y", "--only-upgrade", "--no-remove",
+                             "-o", "Dpkg::Options::=--force-confold", *packages]], env=env,
+                           progress=progress)
+    problems = check_apt_result(action, output) if ok else []
+    if problems:
+        return False, output + "\nНе исправлено, хотя apt завершился без ошибки:\n" + "\n".join(problems)
+    if ok and action.get("kernel_expect"):
+        output += "\nНовое ядро установлено, заработает после перезагрузки в 04:30."
+    return ok, output
 
 
 def github(method: str, path: str, token: str, body: dict | None = None):

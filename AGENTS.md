@@ -101,6 +101,9 @@ GitHub Actions.
   Telegram; the button rescan (`STATUS_TITLE`) and a failed hand-off still go
   to Telegram. Only *ready* proposals are in `fixes.json` (blocked ones exist
   only as text in the message).
+- apt exits 0 when it upgraded nothing, and a kernel package never upgrades to
+  a new ABI (new package name): host fixes go through the kernel metapackage and
+  are verified with `dpkg-query` (`check_apt_result`).
 - Agent requests (`scripts/agent_executor.py`, loaded by the bot; buttons
   `areq:*`): the agent writes only the tmpfs inbox; rules, pending approvals
   and results are root-written. Never mount rules/state into the agent, never

@@ -218,6 +218,60 @@ class FixBotTests(unittest.TestCase):
         self.assertIn("bad package list", self.api.telegram_calls("sendMessage")[-1]["text"])
         self.assertEqual(self.status(), "failed")
 
+    def fake_apt(self, summary, image, version="3.0.2"):
+        """apt-get that always exits 0; dpkg-query answers with the given state."""
+        bin_dir = self.root / "bin"
+        for name, body in (
+                ("apt-get", f'echo "apt-get $*" >> "$DOCKER_CALLS"; echo; echo "{summary}"'),
+                ("dpkg-query", f'case "$*" in *Depends*libssl3) printf "ii \\tlibc6\\n";; *Depends*) printf "ii \\tlinux-image-{image}\\n";; '
+                               f'*) printf "ii \\t{version}\\n";; esac')):
+            (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+            (bin_dir / name).chmod(0o755)
+        boot = self.root / "boot"
+        boot.mkdir(exist_ok=True)
+        self.env["BOOT_DIR"] = str(boot)
+        return boot
+
+    KERNEL_FIX = {"type": "apt-upgrade", "packages": ["libssl3", "linux-image-virtual"],
+                  "expect": [["libssl3", "3.0.2"]], "kernel_expect": "7.0.0-56.56"}
+
+    def last_message(self):
+        return self.api.telegram_calls("sendMessage")[-1]["text"]
+
+    def test_kernel_fix_is_done_when_the_new_kernel_is_installed(self):
+        boot = self.fake_apt("1 upgraded, 4 newly installed", "7.0.0-56-generic")
+        (boot / "vmlinuz-7.0.0-56-generic").write_text("")
+        (boot / "initrd.img-7.0.0-56-generic").write_text("")
+        self.write_fixes(self.KERNEL_FIX)
+        self.press("run:abcd1234")
+        self.assertEqual(self.status(), "done")
+        self.assertIn("заработает после перезагрузки", self.last_message())
+        self.assertIn("--only-upgrade --no-remove", self.docker_calls())
+
+    def test_apt_success_without_the_fix_is_a_failure(self):
+        # ops-agent#3: apt exited 0 with "0 upgraded" and the bot said "done"
+        self.fake_apt("0 upgraded, 0 newly installed, 0 to remove", "7.0.0-48-generic", "3.0.1")
+        self.write_fixes(self.KERNEL_FIX)
+        self.press("run:abcd1234")
+        self.assertEqual(self.status(), "failed")
+        self.assertIn("ядро: стоит 7.0.0-48-generic, нужно 7.0.0-56.56", self.last_message())
+        self.assertIn("libssl3: стоит 3.0.1, нужна 3.0.2", self.last_message())
+
+    def test_new_kernel_without_initrd_is_a_failure(self):
+        boot = self.fake_apt("1 upgraded, 4 newly installed", "7.0.0-56-generic")
+        (boot / "vmlinuz-7.0.0-56-generic").write_text("")
+        self.write_fixes(self.KERNEL_FIX)
+        self.press("run:abcd1234")
+        self.assertEqual(self.status(), "failed")
+        self.assertIn("initrd.img-7.0.0-56-generic", self.last_message())
+
+    def test_old_proposal_that_upgraded_nothing_is_a_failure(self):
+        self.fake_apt("0 upgraded, 0 newly installed, 0 to remove", "7.0.0-48-generic")
+        self.write_fixes({"type": "apt-upgrade", "packages": ["linux-modules-7.0.0-48-generic"]})
+        self.press("run:abcd1234")
+        self.assertEqual(self.status(), "failed")
+        self.assertIn("apt ничего не обновил", self.last_message())
+
 
 if __name__ == "__main__":
     unittest.main()

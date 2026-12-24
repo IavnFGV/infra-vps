@@ -157,6 +157,15 @@ summarize_args+=(--host-fix "${HOST_AUTOFIX:-apt-upgrade}" --fixes "${REPORT_DIR
 # Old kernels left on disk are not running; don't report them.
 summarize_args+=(--running-kernel "$(uname -r)")
 
+# A new kernel is a new package (the ABI is in its name), so it is installed
+# through the metapackage: "linux-image-virtual=linux-image-7.0.0-48-generic".
+while IFS= read -r kernel_meta; do
+  if [[ -n "${kernel_meta}" ]]; then summarize_args+=(--kernel-meta "${kernel_meta}"); fi
+done < <(dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Depends}\n' 'linux-image-*' 2>/dev/null \
+  | awk -F'\t' '$1 ~ /^ii/ && $2 !~ /[0-9]+\.[0-9]+\.[0-9]+-[0-9]+/ \
+      && match($3, /linux-image-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+[a-z0-9-]*/) \
+      { print $2 "=" substr($3, RSTART, RLENGTH) }' || true)
+
 if [[ -n "${STATUS_TITLE:-}" ]]; then
   # forced summary, e.g. the rescan after an auto-fix (security-fix-bot.py):
   # STATUS_FOCUS = the fixed component, reported first

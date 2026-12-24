@@ -87,6 +87,22 @@ def is_idle_kernel(pkg: str, running_kernel: str | None) -> bool:
         and running_kernel != match.group(1)
 
 
+KERNEL_ABI = re.compile(r"\d+\.\d+\.\d+-\d+")
+
+
+def kernel_abi(text: str) -> tuple[int, ...]:
+    """'7.0.0-56.56' or '7.0.0-56-generic' -> (7, 0, 0, 56); () if there is none."""
+    match = KERNEL_ABI.search(text)
+    return tuple(int(n) for n in re.split(r"[.-]", match.group(0))) if match else ()
+
+
+def kernel_waits_for_reboot(item, kernel_metas: dict[str, str]) -> bool:
+    """The fixed kernel is installed already; the old one runs until the reboot."""
+    fixed = kernel_abi(item["fixed"])
+    return bool(item["label"] == "host" and KERNEL_PKG.match(item["pkg"]) and fixed
+                and any(kernel_abi(image) >= fixed for image in kernel_metas.values()))
+
+
 def attack_vector(vuln) -> str:
     """CVSS v3 AV (N/A/L/P) from the severity source, then common vendors; '' if unknown."""
     cvss = vuln.get("CVSS") or {}
@@ -243,7 +259,38 @@ def describe_action(action) -> str:
     return kind
 
 
-def plan_fixes(findings, components, host_fix: str, github_ready: bool):
+def plan_host_fix(items, kernel_metas: dict[str, str]):
+    """(action, restarts, blocked, keys it closes) for the host, or None.
+
+    A kernel ABI is part of the package name: linux-modules-7.0.0-48-generic
+    never becomes 7.0.0-56, so upgrading the vulnerable package itself does
+    nothing. The metapackage (linux-image-virtual) pulls the new kernel in.
+    """
+    items = [(k, i) for k, i in items if not kernel_waits_for_reboot(i, kernel_metas)]
+    kernel = [(k, i) for k, i in items if KERNEL_PKG.match(i["pkg"])]
+    other = [(k, i) for k, i in items if not KERNEL_PKG.match(i["pkg"])]
+    blocked = ""
+    if kernel and not kernel_metas:
+        if other:
+            kernel = []
+        else:
+            blocked = "не найден метапакет ядра (linux-image-…)"
+    closes = other + kernel
+    if not closes:
+        return None
+    # "expect"/"kernel_expect": what must be installed afterwards, checked by the fix bot.
+    action = {"type": "apt-upgrade",
+              "packages": sorted({i["pkg"] for _, i in other} | (set(kernel_metas) if kernel else set())),
+              "expect": sorted({(i["pkg"], i["fixed"]) for _, i in other})}
+    restarts = ["host services using the updated libraries (needrestart)"]
+    if kernel:
+        action["kernel_expect"] = max((i["fixed"] for _, i in kernel), key=kernel_abi)
+        restarts.append("host reboot (kernel) in the 04:30 window")
+    return action, restarts, blocked, [k for k, _ in closes]
+
+
+def plan_fixes(findings, components, host_fix: str, github_ready: bool,
+               kernel_metas: dict[str, str] | None = None):
     """One proposal per component that has findings its fix action removes."""
     by_label: dict[str, list] = {}
     for key, item in findings.items():
@@ -255,11 +302,11 @@ def plan_fixes(findings, components, host_fix: str, github_ready: bool):
         if label == "host":
             if host_fix != "apt-upgrade":
                 continue
-            pkgs = sorted({i["pkg"] for _, i in items})
-            action = {"type": "apt-upgrade", "packages": pkgs}
-            restarts = ["host services using the updated libraries (needrestart)"]
-            if any(p.startswith("linux-") for p in pkgs):
-                restarts.append("host reboot (kernel) in the 04:30 window")
+            plan = plan_host_fix(items, kernel_metas or {})
+            if not plan:
+                continue
+            action, restarts, blocked, closes = plan
+            items_closed = [(k, i) for k, i in items if k in closes]
         else:
             comp = components.get(label) or components.get(label.split(",")[0])
             if not comp:
@@ -282,7 +329,8 @@ def plan_fixes(findings, components, host_fix: str, github_ready: bool):
             else:
                 continue
             restarts = comp["containers"]
-        fixed = [key for key, item in items if item["route"] in FIX_ACTIONS[action["type"]]]
+            items_closed = items
+        fixed = [key for key, item in items_closed if item["route"] in FIX_ACTIONS[action["type"]]]
         if not fixed:
             continue
         proposals.append({
@@ -357,7 +405,7 @@ def proposal_line(p) -> str:
 
 def build_message(*, now, findings, new_keys, fixed_keys, previous, upgraded, uu_errors,
                   reboot_required, reboot_pkgs, scan_errors, proposals, heartbeat,
-                  status_title, status_focus) -> str:
+                  status_title, status_focus, kernel_waiting=0) -> str:
     """Short Telegram text, or '' when there is nothing worth telling."""
     changes = []
     if status_focus:
@@ -379,7 +427,10 @@ def build_message(*, now, findings, new_keys, fixed_keys, previous, upgraded, uu
     if upgraded:
         changes.append("📦 Сервер сам установил обновления: " + ", ".join(upgraded[:15])
                        + (" …" if len(upgraded) > 15 else "") + " (делать ничего не нужно)")
-    if reboot_required:
+    if kernel_waiting and (reboot_required or status_focus == "host"):
+        changes.append("🔁 Новое ядро установлено, заработает после ночной перезагрузки в 04:30"
+                       f" — закроет {kernel_waiting}")
+    elif reboot_required:
         changes.append("🔁 Нужна перезагрузка — сервер сделает её сам ночью"
                        + (f" ({', '.join(reboot_pkgs)})" if reboot_pkgs else ""))
     errors = [f"⚠️ Автообновления сервера: {e}" for e in uu_errors[:3]]
@@ -446,6 +497,9 @@ def main() -> int:
     parser.add_argument("--github-fix-ready", action="store_true")
     parser.add_argument("--host-fix", default="none", choices=["apt-upgrade", "none"])
     parser.add_argument("--running-kernel", help="uname -r; host packages of other kernels are ignored")
+    parser.add_argument("--kernel-meta", action="append", default=[], type=split_pair,
+                        metavar="PKG=IMAGE", help="installed kernel metapackage and the "
+                        "image it depends on: linux-image-virtual=linux-image-7.0.0-48-generic")
     parser.add_argument("--now", help="override current time (tests), ISO format")
     args = parser.parse_args()
 
@@ -453,6 +507,9 @@ def main() -> int:
     scan_errors = list(args.scan_error)
     findings = load_findings(args.scan, scan_errors, args.running_kernel,
                              set(args.built_locally))
+
+    kernel_metas = dict(args.kernel_meta)
+    kernel_waiting = sum(kernel_waits_for_reboot(i, kernel_metas) for i in findings.values())
 
     # state: {key: finding} from the previous run, so a resolved finding can be
     # shown with the version it had and the version that fixes it.
@@ -487,6 +544,8 @@ def main() -> int:
         lines.append(f"ERROR: {err}")
     if reboot_required:
         lines.append("Reboot required" + (f" by: {' '.join(reboot_pkgs)}" if reboot_pkgs else ""))
+    if kernel_waiting:
+        lines.append(f"New kernel installed, waits for the reboot: closes {kernel_waiting} findings")
     lines.append("")
     lines.append("== Fixable vulnerabilities still present (Trivy) ==")
     if not findings:
@@ -509,7 +568,7 @@ def main() -> int:
         lines.append(f"== Resolved since last scan: {len(fixed_keys)} ==")
         lines.extend(fmt_resolved(k, previous[k]) for k in fixed_keys)
     proposals = plan_fixes(findings, load_components(args.containers),
-                           args.host_fix, args.github_fix_ready)
+                           args.host_fix, args.github_fix_ready, kernel_metas)
     if proposals:
         lines.append("")
         lines.append("== Auto-fix available (Telegram button) ==")
@@ -527,7 +586,7 @@ def main() -> int:
         reboot_required=reboot_required, reboot_pkgs=reboot_pkgs, scan_errors=scan_errors,
         proposals=proposals, heartbeat=args.heartbeat,
         status_title=args.status_title if (args.heartbeat or args.status_focus) else "",
-        status_focus=args.status_focus)
+        status_focus=args.status_focus, kernel_waiting=kernel_waiting)
     args.message.write_text(text)
     msg = bool(text)
 

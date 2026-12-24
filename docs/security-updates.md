@@ -134,7 +134,20 @@ What is offered:
 | `github-workflow` | OS packages in an image we build (`♻️ rebuild`) | container labels, see below |
 | `compose-rebuild` | same, for a stack without CI | container labels |
 | `compose-pull` | anything in a pulled image, if upstream has a newer one | container labels |
-| `apt-upgrade` | host packages (`apt-get install --only-upgrade`) | always, `HOST_AUTOFIX=none` in `scheduled-tasks/security-report.env` turns it off |
+| `apt-upgrade` | host packages and the kernel (`apt-get install --only-upgrade --no-remove`) | always, `HOST_AUTOFIX=none` in `scheduled-tasks/security-report.env` turns it off |
+
+`apt-upgrade` is done only when the fixed versions are really installed: apt
+exits 0 also when it upgraded nothing, so the bot checks with `dpkg-query` and
+otherwise reports `❌ Не удалось` with what is missing.
+
+Kernel: the ABI is part of the package name (`linux-modules-7.0.0-48-generic`
+never becomes `7.0.0-56`), so the fix upgrades the installed metapackage
+(`linux-image-virtual`), then checks the new image and its `vmlinuz`/`initrd.img`
+in `/boot`. It works after the reboot at 04:30: the nightly unattended-upgrades
+run reboots whenever `/var/run/reboot-required` exists, whoever installed the
+kernel. Until then the findings stay (the old kernel runs), but the fix is not
+offered again. A kernel that is only in `<release>-updates` is not taken by
+unattended-upgrades (security pockets only): that is when this fix is needed.
 
 `🛠 deps/Dockerfile change` findings never get a button: they need a
 dependency bump (Dependabot) or a Dockerfile edit.

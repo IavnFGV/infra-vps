@@ -99,13 +99,20 @@ esac
 """
 
 
+KERNELS = ("rc \\tlinux-image-7.0.0-44-generic\\t\\n"
+           "ii \\tlinux-image-7.0.0-48-generic\\tkmod, linux-modules-7.0.0-48-generic\\n"
+           "ii \\tlinux-image-virtual\\tlinux-image-{}\\n")
+
+
 class SecurityReportTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
-        for name, body in (("trivy", FAKE_TRIVY), ("docker", FAKE_DOCKER)):
+        for name, body in (("trivy", FAKE_TRIVY), ("docker", FAKE_DOCKER),
+                           ("uname", "#!/bin/sh\necho 7.0.0-48-generic\n"),
+                           ("dpkg-query", '#!/bin/sh\nprintf "%b" "$DPKG_KERNELS"\n')):
             path = bin_dir / name
             path.write_text(body)
             path.chmod(0o755)
@@ -135,6 +142,7 @@ class SecurityReportTests(unittest.TestCase):
             "UU_LOG": str(uu_log),
             "REBOOT_REQUIRED_FILE": str(self.root / "no-reboot"),
             "HEARTBEAT_WEEKDAY": "",
+            "DPKG_KERNELS": KERNELS.format("7.0.0-48-generic"),
             "DOCKER_SAVES": str(self.root / "docker-saves"),
             "NOTIFY_CONFIG_FILE": str(self.root / "notify.env"),  # no GITHUB_FIX_TOKEN
         }
@@ -306,6 +314,40 @@ class SecurityReportEdgeCaseTests(SecurityReportTests):
         self.assertIn("sha256:aaaaaaaaaaaaaaaa", (self.root / "docker-saves").read_text())
         self.assertIn("--input", (self.root / "trivy-calls").read_text())
         self.assertIn("• tts-service/tts: 1", sent)
+
+    def host_scan(self, *packages):
+        self.env["HEARTBEAT_WEEKDAY"] = ""
+        (self.root / "vuln.json").write_text(json.dumps({"Results": [{"Vulnerabilities": [
+            {"VulnerabilityID": f"CVE-{n}", "PkgName": pkg, "InstalledVersion": "1",
+             "FixedVersion": fixed, "Severity": "HIGH"}
+            for n, (pkg, fixed) in enumerate(packages)]}]}))
+        _, sent = self.run_report()
+        fixes = json.loads((self.root / "reports" / "fixes.json").read_text())["proposals"]
+        return sent, [p for p in fixes.values() if p["label"] == "host"]
+
+    def test_kernel_fix_upgrades_the_metapackage(self):
+        _, fixes = self.host_scan(("linux-modules-7.0.0-48-generic", "7.0.0-56.56"),
+                                  ("linux-modules-7.0.0-48-generic", "7.0.0-50.50"),
+                                  ("libssl3", "3.0.2"))
+        self.assertEqual(fixes[0]["action"], {
+            "type": "apt-upgrade", "packages": ["libssl3", "linux-image-virtual"],
+            "expect": [["libssl3", "3.0.2"]], "kernel_expect": "7.0.0-56.56"})
+        self.assertEqual((fixes[0]["fixes"], fixes[0]["total"]), (3, 3))
+        self.assertIn("host reboot (kernel) in the 04:30 window", fixes[0]["restarts"])
+
+    def test_installed_kernel_waiting_for_reboot_is_not_offered_again(self):
+        self.env["DPKG_KERNELS"] = KERNELS.format("7.0.0-56-generic")
+        (self.root / "no-reboot").write_text("")
+        sent, fixes = self.host_scan(("linux-modules-7.0.0-48-generic", "7.0.0-56.56"))
+        self.assertEqual(fixes, [])
+        self.assertIn("🔁 Новое ядро установлено, заработает после ночной перезагрузки", sent)
+        self.assertNotIn("🔧 host", sent)
+
+    def test_kernel_without_a_metapackage_has_no_button(self):
+        self.env["DPKG_KERNELS"] = ""
+        sent, fixes = self.host_scan(("linux-modules-7.0.0-48-generic", "7.0.0-56.56"))
+        self.assertEqual(fixes, [])
+        self.assertIn("не найден метапакет ядра", sent)
 
     def test_packages_of_non_running_kernels_are_ignored(self):
         fixture = {"Results": [{"Vulnerabilities": [
