@@ -104,6 +104,7 @@ jobs:
             if [ -f /opt/dockge/compose.yaml ]; then sudo ./scripts/007-install-dockge.sh </dev/null; fi
             sudo ./scripts/009-setup-security-fix-bot.sh </dev/null
             sudo ./scripts/010-setup-fail2ban.sh </dev/null
+            sudo ./scripts/011-setup-cloud-init-hotplug.sh </dev/null
             docker compose ps
             echo "Deployed commit $(git rev-parse HEAD)"
             DEPLOY
