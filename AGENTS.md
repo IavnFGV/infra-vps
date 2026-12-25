@@ -21,14 +21,15 @@ GitHub Actions.
 7. `docs/docker-ro.md` — read-only Docker API proxy for the server agent
 8. `docs/agent-requests.md` — root requests of the server agent (rules +
    Telegram buttons), part of the security-fix bot, off by default
-9. `CHANGELOG.md` — what changed and why, newest first
+9. `docs/cloud-init-hotplug.md` — udev exception for Docker's veth interfaces
+10. `CHANGELOG.md` — what changed and why, newest first
 
 ## Server facts that are easy to get wrong
 - The repo clone on the server is `/workspaces/infra-vps` (some docs say
   `/opt/infra-vps`). Deploy = push to `main`: `.github/workflows/deploy.yml`
   runs tests, then on the server `006-deploy-infra.sh`, `apply-services.sh`,
   `007-install-dockge.sh` (if Dockge is installed), `009-setup-security-fix-bot.sh`,
-  `010-setup-fail2ban.sh`.
+  `010-setup-fail2ban.sh`, `011-setup-cloud-init-hotplug.sh`.
 - Push over SSH: `git push git@github.com:IavnFGV/infra-vps.git main`.
 - Secrets are committed encrypted (`enc:...`, `scripts/encrypt-value.sh`);
   the master key is `/opt/infra-secrets/master.key` on the server only.
@@ -76,6 +77,9 @@ GitHub Actions.
   `busy-chat-admin-bot` (a plain bot, no agent); never add it to a
   profile of anything that runs an agent (test_egress_proxy pins this).
 
+- `/etc/udev/rules.d/90-cloud-init-hook-hotplug.rules` belongs to cloud-init and
+  may be written again: never edit it, our exception is the `91-` file from 011.
+  `RUN=""` is invalid in udev rules; to reset the list use `RUN="/usr/bin/true"`.
 - docker-ro: a read-only bind mount of `docker.sock` does not make it
   read-only (`connect()` is not a write); only the allowlist in
   `docker-ro/image/docker-ro.py` protects. The docker CLI honours

@@ -21,6 +21,7 @@ sudo bash scripts/005-setup-node-layout.sh
 sudo bash scripts/008-setup-auto-updates.sh
 sudo bash scripts/009-setup-security-fix-bot.sh
 sudo bash scripts/010-setup-fail2ban.sh
+sudo bash scripts/011-setup-cloud-init-hotplug.sh
 ```
 
 ## Result

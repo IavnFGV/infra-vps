@@ -42,6 +42,7 @@ sudo bash /opt/infra-vps/scripts/007-install-dockge.sh
 sudo bash /opt/infra-vps/scripts/008-setup-auto-updates.sh
 sudo bash /opt/infra-vps/scripts/009-setup-security-fix-bot.sh
 sudo bash /opt/infra-vps/scripts/010-setup-fail2ban.sh
+sudo bash /opt/infra-vps/scripts/011-setup-cloud-init-hotplug.sh
 ```
 
 If there is no old environment and no existing encrypted registry values,
@@ -64,6 +65,8 @@ sudo bash /opt/infra-vps/scripts/003-create-master-key.sh
 9. Enables automatic security updates and the security report.
 10. Starts the Telegram auto-fix bot.
 11. Enables fail2ban for SSH and nginx (`docs/fail2ban.md`).
+12. Keeps cloud-init's network hotplug away from Docker's veth interfaces
+    (`docs/cloud-init-hotplug.md`).
 
 ## What comes next
 

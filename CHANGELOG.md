@@ -2,6 +2,12 @@
 
 Newest first. What changed and why; details are in `docs/` and git history.
 
+## 2026-12-25 — cloud-init не принимает veth Docker за сетевую карту (ops-agent#2)
+- Почему: правило udev от cloud-init ловит любой интерфейс с MAC `86:*`, у части veth Docker он такой же, и
+  `cloud-init-hotplugd.service` падал при деплое. Правка от 18.12 внесена руками в файл cloud-init, он может его перезаписать.
+- `011-setup-cloud-init-hotplug.sh` (деплой и установка нового сервера) кладёт рядом свой файл
+  `91-infra-vps-cloud-init-veth.rules`; файл cloud-init не меняется, настоящие карты работают как раньше.
+- В cloud-init это не исправлено: PR 6935 закрыт без слияния. Подробности: `docs/cloud-init-hotplug.md`.
 
 ## 2026-12-25 — выпуск не спотыкается о файл сервиса от root
 - Первая регистрация нового сервиса (`sudo infra-vps-register`) оставляла `nginx/sites/<сервис>.conf` за root, и следующий

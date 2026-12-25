@@ -139,6 +139,7 @@ sudo bash scripts/007-install-dockge.sh
 sudo bash scripts/008-setup-auto-updates.sh
 sudo bash scripts/009-setup-security-fix-bot.sh
 sudo bash scripts/010-setup-fail2ban.sh
+sudo bash scripts/011-setup-cloud-init-hotplug.sh
 ```
 
 Automatic security updates and the daily vulnerability report are described in
