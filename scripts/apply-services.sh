@@ -267,6 +267,16 @@ apply_service() {
 
     local config_file="${NGINX_SITES_DIR}/${SERVICE_NAME}.conf"
 
+    # infra-vps-register runs this script as root, the infra deploy as the owner of the
+    # checkout: a file created by root must stay replaceable by the deploy.
+    if [[ -e "${config_file}" && ! -w "${config_file}" ]]; then
+        cp "${config_file}" "${config_file}.new"
+        chmod u+w "${config_file}.new"
+        mv -f "${config_file}.new" "${config_file}"
+    fi
+    touch "${config_file}"
+    [[ "${EUID}" -ne 0 ]] || chown --reference="${NGINX_SITES_DIR}" "${config_file}"
+
     log "Generating HTTP config for ${SERVICE_NAME}"
     generate_http_config \
         "${DOMAIN}" \
