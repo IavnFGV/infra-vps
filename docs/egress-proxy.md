@@ -148,6 +148,7 @@ Rules:
 | `report-hub-codex` | `codex-triager` | report-hub |
 | `ops-agent` | `agent` (server agent; since 2026-12-11) | ops-agent (private) |
 | `ops-agent-relay` | `relay` (Telegram relay of the server agent; since 2026-12-11) | ops-agent (private) |
+| `busy-chat-admin-bot` | `admin-bot` (Telegram admin bot, no agent) | busy-chat |
 
 Profile `ops-agent` = `openrouter.ai` + `chatgpt.com` + `auth.openai.com`
 (brain `codex:<model>`: Codex endpoint and token refresh/device login; not
@@ -160,6 +161,10 @@ tricked agent still cannot reach any bot API (ops-agent `opsagent/relay.py`).
 `egress-ops-agent` also holds `docker-ro` (read-only Docker API for the agent,
 `tcp://docker-ro:2375`, see `docs/docker-ro.md`). It has no other network, so
 it adds no way out; `check-egress.sh` keeps probing that network as before.
+
+The bot of `busy-chat-admin-bot` also sits on the stack's own
+internal `bot-db` (PostgreSQL): neither network has a gateway, so the bot's only way
+out is still its proxy.
 
 ops-agent checks its own isolation on every deploy (`deploy/verify.sh`:
 `docker inspect` -> only `egress-ops-agent`, read-only, no root, no

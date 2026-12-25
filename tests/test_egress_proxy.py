@@ -186,11 +186,14 @@ class EgressProfilesTests(unittest.TestCase):
         self.assertNotIn("codex", profiles)
         self.assertIn("ops-agent", profiles)
         # never open Telegram to an agent's proxy (an injected agent could post secrets):
-        # only the ops-agent relay (holds the token, no agent) has it, and nothing else
+        # only the ops-agent relay and busy-chat's admin bot (they hold their token,
+        # no agent) have it, and nothing else
+        telegram = ("ops-agent-relay", "busy-chat-admin-bot")
         for name, domains in profiles.items():
-            if name != "ops-agent-relay":
+            if name not in telegram:
                 self.assertFalse(profiles_mod.allowed(domains, "api.telegram.org"), name)
-        self.assertEqual(profiles["ops-agent-relay"], ["api.telegram.org"])
+        for name in telegram:
+            self.assertEqual(profiles[name], ["api.telegram.org"])
         # the agent's profile: models only, not OpenAI's upload domains
         self.assertEqual(profiles["ops-agent"], ["openrouter.ai", "chatgpt.com", "auth.openai.com"])
 

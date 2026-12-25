@@ -36,3 +36,9 @@ ops-agent:
 # The agent itself is never attached here.
 ops-agent-relay:
   - api.telegram.org
+
+# busy-chat `admin-bot`: the owner manages the chat in Telegram, invitations so far.
+# Plain Python, runs no agent; its only other network is the stack's internal
+# `bot-db` (PostgreSQL, a role that sees the codes only).
+busy-chat-admin-bot:
+  - api.telegram.org

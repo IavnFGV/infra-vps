@@ -3,6 +3,10 @@
 Newest first. What changed and why; details are in `docs/` and git history.
 
 
+## 2026-12-25 — выход в Telegram для админ-бота busy-chat
+- Новый профиль `busy-chat-admin-bot` (только `api.telegram.org`) для контейнера `admin-bot`. Агента в нём нет.
+  Выпустить до того, как в busy-chat появится токен бота: без этой сети бот остаётся выключенным.
+
 ## 2026-12-24 — подготовка к busy-chat: большие файлы, звонки, безопасная отправка на Drive
 - Карточка сервиса: `CLIENT_MAX_BODY_SIZE` (предел nginx был 20 МБ на всех) и `X_FRAME_OPTIONS`
   (звонок в веб-версии открывается в iframe, общий `DENY` его запрещал).
